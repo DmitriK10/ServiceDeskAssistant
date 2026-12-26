@@ -1,0 +1,13 @@
+● nw02-embed.service - NW02 v2 local embeddings service (fastembed/ONNX, 172.18.0.1:8770)
+     Loaded: loaded (/etc/systemd/system/nw02-embed.service; enabled; preset: enabled)
+     Active: active (running) since Thu 2026-12-24 19:01:34 MSK; 24min ago
+   Main PID: 3926326 (python)
+      Tasks: 5 (limit: 2339)
+     Memory: 272.8M (peak: 833.2M swap: 443.6M swap peak: 560.3M)
+---
+enabled
+kill -9 main pid -> new pid 3926326, active (Restart=always)
+--- qdrant snapshot ---
+snapshot: nw02_kb-4898514668431745-2026-12-24-16-01-41-0.snapshot -> /root/nw02_v2/backups/nw02_kb_2026-12-24.snapshot
+bytes: 10317312
+active

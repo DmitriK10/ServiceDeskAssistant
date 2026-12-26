@@ -1,0 +1,13 @@
+Qdrant nw02_kb — статистика чанков (scroll с payload, снимок 24.12.2026)
+doc_id             chunks min_tok median   mean max_tok
+owen-pchv1-re         124      52    628  566.4    800
+owen-pchv0-re         120      52    632  560.9    800
+owen-pchv3-re         196      51    622  565.9    800
+svc-reglament-v2        3     657    704  703.3    749
+TOTAL                 443      51    624  565.6    800
+token buckets: {"500-800": 293, "<300": 67, "300-499": 83}
+reg: p.1-2 tokens 704 section Начало документа; 1. Назначение и область применения; 2. Категории обращений; 3. Приоритеты и сроки первого ответа (SLA)
+reg: p.2-3 tokens 749 section 4. Порядок обработки обращения; 5. Правила работы с базой знаний; 6. Эскалация инженеру
+reg: p.3-4 tokens 657 section 6. Эскалация инженеру; 7. Закрытие обращения и обратная связь; 8. Контроль сроков; 9. Ответственность и роли
+sample fields: source_title, short_title, page, page_end, section, category, doc_id, doc_type, origin, chunk_index, tokens_est, text
+sample: doc_id=owen-pchv3-re page=91-92 section=11.3 Группа F01: Базовые настройки tokens=778 text[:160]=от 1 до 65000 с (при F01.21=0) от 1 до 6500.0 с (при F01.21=1) от 1 до 650.00 с (при F01.21=2) Зависит от модели (0.01-650.00 c) U/f SVC FVC PMU/f PMSVC PMFVC F

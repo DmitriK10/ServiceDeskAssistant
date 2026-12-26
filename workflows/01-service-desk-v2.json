@@ -1,0 +1,1522 @@
+{
+  "name": "NW02 v2 — Помощник сервисного отдела",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## NW02 v2 — маршрут (этапы 1–4)\n\n1. Форма → проверка полноты\n2. Снять истёкшие (окно 24 ч)\n3. Проверить дубль по hash\n   ├ дубль → письмо, без записи\n   └ нет → INSERT с барьером\n        └ гонка → письмо о дубле\n4. GigaChat: категория, срочность\n5. RAG: эмбеддинг → Qdrant top-3\n   → порог → ответ по контексту\n   → проверка источника\n   ├ ответ подтверждён → processed\n   ├ нет ответа / слабый score /\n   │  источник не подтверждён →\n   │  in_progress · инженеру\n   └ Qdrant недоступен → табличная\n      knowledge_base (fallback)\n6. Задача в Б24 (+ основание,\n   «Требуется инженер» при отказе)\n7. Telegram инженеру — высокий\n8. Письмо клиенту → статус\n9. Closed Loop: Б24 → completed",
+        "height": 500,
+        "width": 380,
+        "color": 4
+      },
+      "id": "94738f1d-ab20-58dc-8a47-51d83c16be76",
+      "name": "Заметка — маршрут",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -500,
+        -80
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "path": "service-request-v2",
+        "formTitle": "Сервисное обращение",
+        "formDescription": "Опишите проблему — ответим в течение рабочего дня и предложим первые шаги.",
+        "formFields": {
+          "values": [
+            {
+              "fieldName": "client_name",
+              "fieldLabel": "Ваше имя",
+              "fieldType": "text",
+              "requiredField": true,
+              "placeholder": "Иван Петров"
+            },
+            {
+              "fieldName": "email",
+              "fieldLabel": "Электронная почта",
+              "fieldType": "email",
+              "requiredField": true,
+              "placeholder": "you@example.com"
+            },
+            {
+              "fieldName": "equipment",
+              "fieldLabel": "Оборудование (модель или серийный номер)",
+              "fieldType": "text",
+              "requiredField": true,
+              "placeholder": "Насос XR-200, серийный 12345"
+            },
+            {
+              "fieldName": "issue_text",
+              "fieldLabel": "Что случилось",
+              "fieldType": "textarea",
+              "requiredField": true,
+              "placeholder": "Опишите, что происходит с оборудованием"
+            }
+          ]
+        },
+        "responseMode": "onReceived",
+        "options": {
+          "respondWithOptions": {
+            "values": {
+              "respondWith": "text",
+              "formSubmittedText": "Спасибо! Обращение принято — ответ придёт на указанную почту."
+            }
+          },
+          "appendAttribution": false
+        }
+      },
+      "id": "f5fcf477-9fa3-533b-8297-3c55b7116c0d",
+      "name": "Форма обращения",
+      "type": "n8n-nodes-base.formTrigger",
+      "position": [
+        0,
+        0
+      ],
+      "typeVersion": 2.5,
+      "webhookId": "b7d3f0a1-5c2e-4d8a-9f43-2e6c1a8b7c02"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Проверка полноты обращения (шаг 3 ТЗ v1) + нормализация для дедупликации (v2, этап 1).\nconst d = $json.body || $json;\nconst clean = (v) => String(v == null ? '' : v).trim();\n\nconst client_name = clean(d.client_name);\nconst email = clean(d.email);\nconst equipment = clean(d.equipment);\nconst issue_text = clean(d.issue_text);\n\nconst missing = [];\nif (!client_name) missing.push('client_name');\nif (!email) missing.push('email');\nif (!equipment) missing.push('equipment');\nif (!issue_text) missing.push('issue_text');\n\nconst emailOk = /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email);\nif (email && !emailOk) missing.push('email_format');\n\n// ── Ключ идемпотентности (v2, этап 1 брифа) ──\n// Нормализация: email — lower + trim; equipment — trim + lower;\n// issue_text — lower, trim, схлопывание пробелов и переносов в один пробел.\n// Одинаковое обращение в разном регистре или с лишними пробелами\n// даёт одну и ту же строку (тест 2 брифа).\n// Сам sha256 считается в PostgreSQL встроенной sha256(): песочница Code-нод\n// n8n 2.27 не даёт доступа к модулю криптографии (журнал v2, этап 1).\n// Формула та же: sha256(email|equipment|issue_text).\nconst normEmail = email.toLowerCase();\nconst normEquipment = equipment.toLowerCase();\nconst normIssue = issue_text.toLowerCase().replace(/\\s+/g, ' ').trim();\nconst dedup_text = normEmail + '|' + normEquipment + '|' + normIssue;\n\nconst request_id = 'SR-' + Date.now().toString(36).toUpperCase() + '-'\n  + Math.random().toString(36).slice(2, 6).toUpperCase();\n\nreturn [{\n  json: {\n    valid: missing.length === 0,\n    missing,\n    request_id,\n    client_name,\n    email,\n    equipment,\n    issue_text,\n    dedup_text,\n  },\n}];\n"
+      },
+      "id": "839b2e00-4b89-57c8-b591-d6a9d008e362",
+      "name": "Проверка полноты",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        240,
+        0
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "2afb6c61-2fcf-51b5-ba9a-cd0319325ade",
+      "name": "Валидация пройдена?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        480,
+        0
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Запись обращения со статусом new (шаг 4 ТЗ) + ключ идемпотентности v2.\n-- Барьер против гонки: частичный уникальный индекс по dedup_hash\n-- (WHERE dedup_active). Если параллельная заявка успела вставиться\n-- первой — RETURNING не вернёт строки, сработает ветка «дубль».\nINSERT INTO service_requests\n  (request_id, client_name, email, equipment, issue_text, status,\n   dedup_hash, dedup_active)\nSELECT\n  r->>'request_id',\n  r->>'client_name',\n  r->>'email',\n  r->>'equipment',\n  r->>'issue_text',\n  'new',\n  encode(sha256(convert_to(r->>'dedup_text', 'UTF8')), 'hex'),\n  true\nFROM (SELECT $1::jsonb AS r) t\nON CONFLICT (dedup_hash) WHERE dedup_active DO NOTHING\nRETURNING request_id, status;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ request_id: $('Проверка полноты').first().json.request_id, client_name: $('Проверка полноты').first().json.client_name, email: $('Проверка полноты').first().json.email, equipment: $('Проверка полноты').first().json.equipment, issue_text: $('Проверка полноты').first().json.issue_text, dedup_text: $('Проверка полноты').first().json.dedup_text }) }}"
+        }
+      },
+      "id": "1d135b43-8c12-5209-a978-3308a34e7ad8",
+      "name": "Сохранить обращение (new)",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        1200,
+        -120
+      ],
+      "typeVersion": 2.5,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://ngw.devices.sberbank.ru:9443/api/v2/oauth",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "RqUID",
+              "value": "={{ Array.from({length:36}, (_, i) => [8,13,18,23].includes(i) ? '-' : (i === 14 ? '4' : (i === 19 ? '89ab'[Math.floor(Math.random() * 4)] : '0123456789abcdef'[Math.floor(Math.random() * 16)]))).join('') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "scope",
+              "value": "GIGACHAT_API_PERS"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 90000,
+          "allowUnauthorizedCerts": true
+        }
+      },
+      "id": "0c40d36e-a34e-5550-8de1-d08200790552",
+      "name": "Токен GigaChat",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        1440,
+        -120
+      ],
+      "typeVersion": 4.2,
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://gigachat.devices.sberbank.ru/api/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.access_token }}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"GigaChat\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Ты помощник сервисного отдела. Отвечай строго JSON без пояснений и markdown.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": {{ JSON.stringify('Классифицируй сервисное обращение.\\n\\nВерни JSON: {\"category\":\"гарантия|ремонт|консультация|обслуживание\",\"priority\":\"низкий|средний|высокий\",\"summary\":\"\"}\\n\\nОборудование: ' + $('Проверка полноты').first().json.equipment + '\\nОписание проблемы: ' + $('Проверка полноты').first().json.issue_text) }}\n    }\n  ],\n  \"temperature\": 0.1,\n  \"max_tokens\": 300,\n  \"stream\": false\n}",
+        "options": {
+          "timeout": 90000,
+          "allowUnauthorizedCerts": true
+        }
+      },
+      "id": "2cb9c2e8-5038-514e-bcd6-236cd643072c",
+      "name": "Классификация ИИ",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        1680,
+        -120
+      ],
+      "typeVersion": 4.2,
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Разбор ответа модели (шаг 5 ТЗ) с приведением к спискам из ТЗ.\nconst src = $('Классификация ИИ').first().json;\nconst form = $('Проверка полноты').first().json;\n\nconst raw = src.choices && src.choices[0] && src.choices[0].message\n  ? src.choices[0].message.content : '';\n\nlet text = String(raw).trim();\ntext = text.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/, '');\n\nlet parsed = {};\ntry {\n  parsed = JSON.parse(text);\n} catch (e) {\n  const m = text.match(/\\{[\\s\\S]*\\}/);\n  if (m) { try { parsed = JSON.parse(m[0]); } catch (e2) { parsed = {}; } }\n}\n\nconst CATS = ['гарантия', 'ремонт', 'консультация', 'обслуживание'];\nconst catMap = {\n  'гарантийный случай': 'гарантия', 'гарантийное': 'гарантия',\n  'поломка': 'ремонт', 'неисправность': 'ремонт', 'починка': 'ремонт',\n  'вопрос': 'консультация', 'подбор': 'консультация',\n  'то': 'обслуживание', 'техобслуживание': 'обслуживание',\n  'плановое обслуживание': 'обслуживание',\n};\nlet category = String(parsed.category || '').toLowerCase().trim();\nif (!CATS.includes(category)) category = catMap[category] || '';\nif (!CATS.includes(category)) {\n  const t = String(form.issue_text || '').toLowerCase();\n  if (/гарант|брак|чек/.test(t)) category = 'гарантия';\n  else if (/обслуж|регламент|расходник|моточас/.test(t)) category = 'обслуживание';\n  else if (/как |подскаж|подбер|выбор|консульт/.test(t)) category = 'консультация';\n  else category = 'ремонт';\n}\n\nconst PRIOS = ['низкий', 'средний', 'высокий'];\nlet priority = String(parsed.priority || '').toLowerCase().trim();\nconst prioMap = {\n  'критичный': 'высокий', 'срочный': 'высокий', 'high': 'высокий',\n  'medium': 'средний', 'normal': 'средний',\n  'low': 'низкий', 'невысокий': 'низкий',\n};\nif (!PRIOS.includes(priority)) priority = prioMap[priority] || 'средний';\n\nreturn [{\n  json: {\n    request_id: form.request_id,\n    client_name: form.client_name,\n    email: form.email,\n    equipment: form.equipment,\n    issue_text: form.issue_text,\n    category,\n    priority,\n    summary: String(parsed.summary || '').trim(),\n  },\n}];"
+      },
+      "id": "2a139741-6734-5cf8-b872-a163445261c3",
+      "name": "Разбор ответа ИИ",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        1920,
+        -120
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Поиск инструкции по категории (шаг 6 ТЗ).\n-- Параметр передаём JSON-объектом: массив Postgres-нода не принимает.\nSELECT k.category, k.problem_keywords, k.instruction_text\nFROM knowledge_base k, (SELECT $1::jsonb AS p) q\nWHERE k.category = q.p->>'category'\nORDER BY k.id\nLIMIT 1;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ category: $json.category }) }}"
+        },
+        "queryReplacement": "={{ JSON.stringify({ category: $json.category }) }}"
+      },
+      "id": "c08dfa97-b9b3-5ed5-8d61-8ee59773f7cf",
+      "name": "Найти инструкцию",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        3700,
+        690
+      ],
+      "typeVersion": 2.5,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Подготовка задачи Б24 и текста письма клиенту — итог этапа 4.\nconst d = $input.first().json;\nconst escalated = d.answer_mode === 'escalated';\nconst mode = d.answer_mode || 'legacy';\n\nconst title = 'Обращение ' + d.request_id + ' · ' + d.category + ' · ' + d.equipment\n  + (escalated ? ' · Требуется инженер' : '');\n\nlet basis;\nif (mode === 'rag') {\n  basis = 'Основание: ' + d.source_title + ', стр. ' + d.source_page + ', раздел ' + d.source_section + '.';\n} else if (escalated) {\n  basis = 'Требуется инженер: ответ в базе знаний не найден (' + (d.escalation_reason || 'no_answer') + ').';\n} else {\n  basis = 'Резервный режим: табличная база знаний по категории (без ссылки на руководство), требуется проверка инженером.';\n}\n\nconst description = [\n  'Клиент: ' + d.client_name,\n  'Почта: ' + d.email,\n  'Оборудование: ' + d.equipment,\n  'Категория: ' + d.category,\n  'Срочность: ' + d.priority,\n  'Срок первого ответа: ' + d.deadline,\n  '',\n  'Проблема:',\n  d.issue_text,\n  '',\n  'Рекомендация клиенту:',\n  d.recommendation,\n  '',\n  basis,\n  'Режим ответа: ' + mode + (d.top_score !== null && d.top_score !== undefined ? (' · top_score=' + Number(d.top_score).toFixed(4)) : '') + (d.threshold !== undefined ? (' · порог=' + d.threshold) : ''),\n].join('\\n');\n\nconst hours = { 'высокий': 4, 'средний': 8, 'низкий': 24 };\nconst h = hours[d.priority] || 8;\nconst deadlineIso = new Date(Date.now() + h * 3600 * 1000).toISOString();\n\nconst head = 'Здравствуйте, ' + d.client_name + '!\\n\\nМы получили ваше обращение по оборудованию: ' + d.equipment + '.\\n\\nНомер обращения: ' + d.request_id + '\\nКатегория: ' + d.category + '\\nПредварительная срочность: ' + d.priority + '\\n\\n';\nconst tail = '\\n\\nЕсли появятся новые детали — ответьте на это письмо, указав номер обращения.\\n\\nС уважением, сервисный отдел';\n\nlet email_body;\nif (mode === 'rag') {\n  email_body = head\n    + 'Предварительная рекомендация по документации:\\n' + d.answer + '\\n\\n'\n    + 'Источник: ' + d.source_title + ', стр. ' + d.source_page + ', раздел ' + d.source_section + '.\\n\\n'\n    + 'Срок первого ответа: ' + d.deadline + '.\\nОтветственный: ' + d.responsible + '.\\n\\n'\n    + 'Это предварительная рекомендация. Окончательное решение принимает сервисный инженер после проверки оборудования.' + tail;\n} else if (escalated) {\n  email_body = head\n    + 'К сожалению, ответ на ваш вопрос в базе знаний не найден. Ваше обращение передано инженеру — с вами свяжется ' + d.responsible + ' в срок первого ответа: ' + d.deadline + '.\\n\\n'\n    + 'Обращение остаётся в работе; специалист изучит оборудование и свяжется с вами.' + tail;\n} else {\n  email_body = head\n    + d.recommendation + '\\n\\n'\n    + 'Обратите внимание: поиск по техническим документам сейчас недоступен, поэтому подобрана типовая инструкция по категории — её проверит инженер.' + tail;\n}\n\nreturn [{ json: {\n  ...d,\n  task_title: title,\n  task_description: description,\n  deadline_iso: deadlineIso,\n  email_subject: 'Обращение ' + d.request_id + ' принято',\n  email_body,\n  final_status: escalated ? 'in_progress' : 'processed',\n} }];"
+      },
+      "id": "32756b69-fd4b-5b0e-bb18-27d444e0177b",
+      "name": "Подготовка задачи",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        5040,
+        300
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "authentication": "bitrixWebhookApi",
+        "resource": "custom",
+        "apiMethod": "tasks.task.add",
+        "inputType": "json",
+        "jsonBody": "={{ JSON.stringify({ fields: { TITLE: $json.task_title, DESCRIPTION: $json.task_description, RESPONSIBLE_ID: 1, DEADLINE: $json.deadline_iso, PRIORITY: $json.priority === 'высокий' ? '2' : ($json.priority === 'низкий' ? '0' : '1') } }) }}"
+      },
+      "id": "eb03c3bf-f68f-5f0f-9f9c-b56507683de7",
+      "name": "Задача в Битрикс24",
+      "type": "n8n-nodes-bitrix.bitrix",
+      "position": [
+        5260,
+        300
+      ],
+      "typeVersion": 1,
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "fromEmail": "service@n8n-lab.local",
+        "toEmail": "={{ $('Подготовка задачи').first().json.email }}",
+        "subject": "={{ $('Подготовка задачи').first().json.email_subject }}",
+        "emailFormat": "text",
+        "text": "={{ $('Подготовка задачи').first().json.email_body }}",
+        "options": {}
+      },
+      "id": "dd41b5e4-73c8-56dd-a305-d9bfdae90b62",
+      "name": "Письмо клиенту",
+      "type": "n8n-nodes-base.emailSend",
+      "position": [
+        6360,
+        300
+      ],
+      "typeVersion": 2.1,
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Фиксируем результат обработки (этап 4):\n-- RAG-ответ или fallback → processed; отказ/эскалация → in_progress.\nUPDATE service_requests SET\n  category = r->>'category',\n  priority = r->>'priority',\n  recommendation = r->>'recommendation',\n  responsible = r->>'responsible',\n  status = r->>'status'\nFROM (SELECT $1::jsonb AS r) t\nWHERE request_id = r->>'request_id'\nRETURNING request_id, category, priority, responsible, status;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ request_id: $('Подготовка задачи').first().json.request_id, category: $('Подготовка задачи').first().json.category, priority: $('Подготовка задачи').first().json.priority, recommendation: $('Подготовка задачи').first().json.recommendation, responsible: $('Подготовка задачи').first().json.responsible, status: $('Подготовка задачи').first().json.final_status }) }}"
+        }
+      },
+      "id": "ba2e12be-a96a-5eaf-b167-754f1c77ea16",
+      "name": "Статус обращения",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        6580,
+        300
+      ],
+      "typeVersion": 2.5,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "content": "## Неполное обращение\n\nНет имени, почты, оборудования\nили описания — обработка не начинается.\n\nКлиент видит сообщение формы,\nзапись в БД не создаётся.\n\nВ реестр не попадают\nзаведомо нерабочие заявки.",
+        "height": 300,
+        "width": 360,
+        "color": 3
+      },
+      "id": "f8988fec-95e8-5c7d-918f-7581dd40ea50",
+      "name": "Заметка — неполные данные",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        720,
+        220
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Окно дедупликации 24 ч (бриф v2, этап 1).\n-- Записи старше окна выходят из дедупа: тот же текст\n-- спустя более 24 часов принимается как новая заявка (тест 4).\n-- Барьер uq_service_requests_dedup_active смотрит только на\n-- dedup_active, поэтому окно поддерживается здесь.\nUPDATE service_requests\nSET dedup_active = false\nWHERE dedup_active\n  AND created_at < now() - interval '24 hours'\nRETURNING request_id;"
+      },
+      "id": "486bf3ec-480d-52a3-b055-6346060f580b",
+      "name": "Снять истёкшие",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        720,
+        0
+      ],
+      "typeVersion": 2.5,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Бриф v2, этап 1: ищем то же обращение за последние 24 часа.\n-- Хеш = sha256(email|equipment|issue_text) после нормализации,\n-- считается встроенной sha256() PostgreSQL.\nSELECT request_id, created_at\nFROM service_requests\nWHERE dedup_hash = encode(sha256(convert_to($1::jsonb->>'dedup_hash', 'UTF8')), 'hex')\n  AND created_at > now() - interval '24 hours'\nORDER BY created_at DESC\nLIMIT 1;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ dedup_hash: $('Проверка полноты').first().json.dedup_text }) }}"
+        }
+      },
+      "id": "7f5f3665-deba-569e-8ab7-e956b4de8a6a",
+      "name": "Проверить дубль",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        960,
+        0
+      ],
+      "typeVersion": 2.5,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "dup1",
+              "leftValue": "={{ !!$json.request_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "21c790cf-46a2-5e89-98fb-ab2e11025d6d",
+      "name": "Дубль найден?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        1200,
+        0
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cr1",
+              "leftValue": "={{ !!$json.request_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4a9f03e1-921c-5747-ba70-31a1ab257ac6",
+      "name": "Запись создана?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        1680,
+        -120
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Гонка: параллельная заявка успела вставиться первой.\n-- Находим её номер, чтобы назвать его клиенту.\nSELECT request_id, created_at\nFROM service_requests\nWHERE dedup_hash = encode(sha256(convert_to($1::jsonb->>'dedup_hash', 'UTF8')), 'hex')\nORDER BY created_at ASC\nLIMIT 1;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ dedup_hash: $('Проверка полноты').first().json.dedup_text }) }}"
+        }
+      },
+      "id": "3871e68f-d4fc-5132-b134-6be4ac75f4d8",
+      "name": "Найти исходную",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        1680,
+        150
+      ],
+      "typeVersion": 2.5,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Аудит заблокированных повторов (решение по duplicate_of\n-- зафиксировано в журнале v2: ссылка хранится в dedup_log).\nINSERT INTO dedup_log\n  (dedup_hash, original_request_id, attempted_email,\n   attempted_equipment, attempted_issue_text)\nSELECT\n  encode(sha256(convert_to(r->>'dedup_text', 'UTF8')), 'hex'),\n  r->>'original_request_id',\n  r->>'attempted_email',\n  r->>'attempted_equipment',\n  r->>'attempted_issue_text'\nFROM (SELECT $1::jsonb AS r) t\nRETURNING id, original_request_id;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ dedup_text: $('Проверка полноты').first().json.dedup_text, original_request_id: $('Проверить дубль').first().json.request_id, attempted_email: $('Проверка полноты').first().json.email, attempted_equipment: $('Проверка полноты').first().json.equipment, attempted_issue_text: $('Проверка полноты').first().json.issue_text }) }}"
+        }
+      },
+      "id": "0926320c-4ec4-5038-8754-e126b8f461a1",
+      "name": "Журнал дублей",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        1440,
+        150
+      ],
+      "typeVersion": 2.5,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "fromEmail": "service@n8n-lab.local",
+        "toEmail": "={{ $('Проверка полноты').first().json.email }}",
+        "subject": "=Обращение уже принято — {{ $('Проверить дубль').first().json.request_id }}",
+        "emailFormat": "text",
+        "text": "={{ 'Здравствуйте, ' + $('Проверка полноты').first().json.client_name + '!\\n\\n' + 'Ваше обращение по оборудованию: ' + $('Проверка полноты').first().json.equipment + ' уже принято ранее.\\n\\n' + 'Номер обращения: ' + $('Проверить дубль').first().json.request_id + '\\n' + 'Повторно обращение не регистрируется — специалист уже работает с ним.\\n\\n' + 'Если хотите добавить детали — ответьте на это письмо, указав номер обращения.\\n\\n' + 'С уважением, сервисный отдел' }}",
+        "options": {}
+      },
+      "id": "ff1cf3ed-7dbb-5a5a-92c2-2c074f828634",
+      "name": "Письмо о дубле",
+      "type": "n8n-nodes-base.emailSend",
+      "position": [
+        1680,
+        150
+      ],
+      "typeVersion": 2.1,
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO dedup_log\n  (dedup_hash, original_request_id, attempted_email,\n   attempted_equipment, attempted_issue_text)\nSELECT\n  encode(sha256(convert_to(r->>'dedup_text', 'UTF8')), 'hex'),\n  r->>'original_request_id',\n  r->>'attempted_email',\n  r->>'attempted_equipment',\n  r->>'attempted_issue_text'\nFROM (SELECT $1::jsonb AS r) t\nRETURNING id, original_request_id;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ dedup_text: $('Проверка полноты').first().json.dedup_text, original_request_id: $('Найти исходную').first().json.request_id, attempted_email: $('Проверка полноты').first().json.email, attempted_equipment: $('Проверка полноты').first().json.equipment, attempted_issue_text: $('Проверка полноты').first().json.issue_text }) }}"
+        }
+      },
+      "id": "7e3d1bce-819c-555f-818b-4333d258047d",
+      "name": "Журнал дублей (гонка)",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        1920,
+        150
+      ],
+      "typeVersion": 2.5,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "fromEmail": "service@n8n-lab.local",
+        "toEmail": "={{ $('Проверка полноты').first().json.email }}",
+        "subject": "=Обращение уже принято — {{ $('Найти исходную').first().json.request_id }}",
+        "emailFormat": "text",
+        "text": "={{ 'Здравствуйте, ' + $('Проверка полноты').first().json.client_name + '!\\n\\n' + 'Ваше обращение по оборудованию: ' + $('Проверка полноты').first().json.equipment + ' уже принято ранее.\\n\\n' + 'Номер обращения: ' + $('Найти исходную').first().json.request_id + '\\n' + 'Повторно обращение не регистрируется — специалист уже работает с ним.\\n\\n' + 'Если хотите добавить детали — ответьте на это письмо, указав номер обращения.\\n\\n' + 'С уважением, сервисный отдел' }}",
+        "options": {}
+      },
+      "id": "d159f386-f4be-5f6d-a305-79ce5cfad4d9",
+      "name": "Письмо о дубле (гонка)",
+      "type": "n8n-nodes-base.emailSend",
+      "position": [
+        2160,
+        150
+      ],
+      "typeVersion": 2.1,
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "content": "## Дедупликация (этап 1)\n\n`dedup_text` = email | equipment | issue_text\nпосле нормализации регистра и пробелов.\n`dedup_hash` = sha256(dedup_text) — в PostgreSQL.\n\nОкно **24 часа**. Сначала снимаем истёкшие.\n\nБыстрый путь: SELECT нашёл дубль →\nписьмо клиенту, без записи.\n\nГонка: INSERT с `ON CONFLICT (dedup_hash)\nWHERE dedup_active DO NOTHING` — если\nпараллельная заявка успела первой,\nстроки нет → «Найти исходную» → письмо.\n\n`dedup_log` — аудит повторов.",
+        "height": 360,
+        "width": 340,
+        "color": 5
+      },
+      "id": "60b4a254-a9cd-5a3c-b9de-43247403cc10",
+      "name": "Заметка — дедупликация v2",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1200,
+        330
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Этап 2 брифа: уведомление инженера в Telegram о срочной заявке.\n// Срабатывает ТОЛЬКО после создания задачи в Битрикс24 и только если\n// приоритет «высокий». Для «средний»/«низкий» ветка не отправляет сообщение.\n\nconst r = $('Подготовка задачи').first().json;\nconst taskResp = $('Задача в Битрикс24').first().json || {};\nconst taskId = taskResp?.result?.task?.id ?? '';\n\nconst isHigh = String(r.priority || '').toLowerCase() === 'высокий';\nconst urgencyMark = isHigh ? '🔴 ВЫСОКИЙ ПРИОРИТЕТ' : '⚪ обычный';\n\nconst text = [\n  '🚨 Срочное сервисное обращение',\n  '',\n  'Номер: ' + r.request_id,\n  'Категория: ' + r.category,\n  'Срочность: ' + r.priority,\n  'Клиент: ' + r.client_name,\n  'Оборудование: ' + r.equipment,\n  'Резюме ИИ: ' + (r.summary || '—'),\n  '',\n  'Задача в Битрикс24: #' + taskId,\n  'Ответственный: ' + (r.responsible || '—'),\n  'Срок первого ответа: ' + (r.deadline || '—'),\n].join('\\n');\n\nreturn [{ json: { send_telegram: isHigh, text_telegram: text,\n                  request_id: r.request_id, task_id: taskId,\n                  priority: r.priority, category: r.category } }];\n"
+      },
+      "id": "3f5c9a12-0000-4000-8000-000000000201",
+      "name": "Telegram: срочное?",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        5700,
+        300
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "tg1",
+              "leftValue": "={{ $json.send_telegram }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3f5c9a12-0000-4000-8000-000000000202",
+      "name": "Приоритет высокий?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        5920,
+        300
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "chatId": "<CHAT_ID>",
+        "text": "={{ $json.text_telegram }}",
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "3f5c9a12-0000-4000-8000-000000000203",
+      "name": "Telegram инженеру",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        6140,
+        300
+      ],
+      "typeVersion": 1.2,
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "content": "## Telegram для срочных (этап 2)\n\nПосле создания задачи в Б24:\nIf `priority = высокий` →\nTelegram `sendMessage` инженеру.\n\nВ сообщении: номер обращения,\nкатегория, срочность, резюме ИИ,\nномер задачи Б24, срок ответа.\n\nchat_id: <CHAT_ID> (Dmitrii)\nбот: <BOT_NAME>\n\nДля среднего/низкого — не отправляется.",
+        "height": 340,
+        "width": 340,
+        "color": 6
+      },
+      "id": "3f5c9a12-0000-4000-8000-000000000204",
+      "name": "Заметка — Telegram",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        5700,
+        640
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Этап 3 (Closed Loop): сохраняем ID задачи Битрикс24,\n-- чтобы обратный вебхук нашёл обращение по bitrix_task_id.\nUPDATE service_requests s\nSET bitrix_task_id = (q.r->>'bitrix_task_id')::bigint\nFROM (SELECT $1::jsonb AS r) q\nWHERE s.request_id = q.r->>'request_id'\n  AND (q.r->>'bitrix_task_id') ~ '^[0-9]+$'\nRETURNING s.request_id, s.bitrix_task_id;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ request_id: $('Подготовка задачи').first().json.request_id, bitrix_task_id: String($('Задача в Битрикс24').first().json?.result?.task?.id ?? '') }) }}"
+        }
+      },
+      "id": "c8abd2d7-c705-561a-af56-8b47817550a2",
+      "name": "Сохранить bitrix_task_id",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        5480,
+        300
+      ],
+      "typeVersion": 2.5,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "content": "## Closed Loop (этап 3)\n\nПосле tasks.task.add ID задачи\nсохраняется в service_requests.\nbitrix_task_id.\n\nОбратно: вебхук Битрикс24\nONTASKUPDATE → Nw02ClosedLoop01 →\nstatus = completed + письмо клиенту.",
+        "height": 260,
+        "width": 300,
+        "color": 4
+      },
+      "id": "a68e21cf-2b27-5201-bdf2-97f45476bd51",
+      "name": "Заметка — Closed Loop",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        300,
+        1080
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Этап 4: поисковый запрос к Qdrant.\n// Факт стенда (эмпирика, зафиксирована в журнале): локальная модель\n// paraphrase-multilingual-MiniLM-L12-v2 даёт лучший топ выдачи по «сырому»\n// описанию проблемы (issue_text). Добавление резюме модели и названия\n// оборудования в один эмбеддинг ухудшало ранжирование (правильный раздел\n// «Сброс параметров...» вытеснялся таблицами подкодов ошибок).\n// Поэтому в векторный запрос идёт issue_text; оборудование и резюме\n// остаются в контексте генерации (промпт) и в карточке обращения.\nconst c = $('Разбор ответа ИИ').first().json;\nconst query_text = String(c.issue_text || '').trim();\nreturn [{ json: { ...c, query_text } }];"
+      },
+      "id": "dd202b9e-005b-59a4-8ea8-42291c8e1fc6",
+      "name": "RAG: поисковый запрос",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NW02_EMBED_URL }}/v1/embeddings",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'paraphrase-multilingual-MiniLM-L12-v2', input: $json.query_text }) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Connection",
+              "value": "close"
+            }
+          ]
+        },
+        "json_body": "={{ JSON.stringify({ model: $env.NW02_EMBED_MODEL || 'paraphrase-multilingual-MiniLM-L12-v2', input: $json.query_text }) }}"
+      },
+      "id": "56a5c718-cb4b-50e9-a24c-6035ff1e4562",
+      "name": "RAG: эмбеддинг запроса",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2380,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Проверяем, что эмбеддинг запроса получен (384 числа — локальная модель), и собираем тело поиска Qdrant.\nconst q = $('RAG: поисковый запрос').first().json;\nconst emb = $input.first().json || {};\nconst vec = emb && emb.data && emb.data[0] && emb.data[0].embedding;\nif (!Array.isArray(vec) || vec.length !== 384) {\n  return [{ json: { ...q, qdrant_ok: false, fallback_reason: 'embedding_failed' } }];\n}\n// Берём 10 кандидатов по косинусу, затем гибридный реранк и топ-3 в контекст модели.\nconst search_body = { vector: vec, limit: 10, with_payload: true };\nreturn [{ json: { ...q, qdrant_ok: true, dim: vec.length, search_body: JSON.stringify(search_body) } }];"
+      },
+      "id": "6fdb9be7-de6f-58f4-9867-0f7d4abcd568",
+      "name": "RAG: подготовить поиск Qdrant",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2600,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.qdrant_ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "35063394-65b2-5dce-8c5f-e0b092ff3c45",
+      "name": "RAG: есть вектор запроса?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2820,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NW02_QDRANT_URL }}/collections/nw02_kb/points/search",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.search_body }}"
+      },
+      "id": "63e72fe8-7a79-5b58-a819-bb5ee8039980",
+      "name": "RAG: поиск в Qdrant",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3040,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Гибридная оценка релевантности фрагментов: плотная близость (косинус) + лексическое покрытие.\n// Причина: локальная ONNX-модель paraphrase-multilingual-MiniLM-L12-v2 (резервный контур вместо\n// недоступного по оплате облачного эмбеддинга) даёт косинусы в узком диапазоне; добавка за совпадение\n// значимых слов запроса с текстом фрагмента и его разделом лучше разделяет «ответ есть / ответа нет».\nconst q = $('RAG: подготовить поиск Qdrant').first().json;\nconst r = $input.first().json || {};\nconst raw = Array.isArray(r.result) ? r.result : null;\nif (!raw) {\n  return [{ json: { ...q, qdrant_ok: false, fallback_reason: 'qdrant_unavailable' } }];\n}\nconst STOP = ['как','какой','какая','какие','какое','что','для','при','или','это','после','можно','нужно','должен','должна','быть','есть','его','она','они','вас','ваш','ваши','этот','эта','эти','том','того','чем','тем','без','под','над','про','через','если','когда','тогда','также','только','более','менее','уже','еще','куда','зачем','почему','сколько','они','оно','где','от','до','по','на','за','из','со','во','ни','но','и','в','с','к','у','о'];\nfunction stems(s) {\n  // Токенизация с учётом кодов: E.SC1, F00.03, p-n-p остаются значимыми токенами.\n  // Короткие коды с цифрами (50, 24, IP20) не отбрасываются.\n  const out = new Set();\n  const raw = String(s || '').toLowerCase().replace(/ё/g, 'е').match(/[a-zа-я0-9]+(?:[.\\-][a-zа-я0-9]+)*/gi) || [];\n  for (const w of raw) {\n    if (w.length < 2) continue;\n    if (/^\\d+$/.test(w)) { out.add(w); continue; }\n    if (w.length < 4 || STOP.indexOf(w) >= 0) continue;\n    if (w.includes('.') || w.includes('-')) { out.add(w); out.add(w.replace(/[.\\-]/g, '')); continue; }\n    out.add(w.slice(0, 5));\n  }\n  return out;\n}\nconst qs = stems(q.query_text || '');\nconst W_LEX = 0.12, W_SEC = 0.05, W_DOC = 0.07;\n// Модель оборудования из обращения: если в запросе явно назван ПЧВ0/ПЧВ1/ПЧВ3,\n// небольшой бонус фрагментам из руководства именно этой модели (иначе одинаковые\n// разделы разных руководств идут вперемешку и цитата может указать чужую модель).\nconst eq = String(q.equipment || '').toLowerCase().replace(/ё/g, 'е');\nlet eqDoc = null;\nif (eq.includes('пчв3')) eqDoc = 'owen-pchv3-re';\nelse if (eq.includes('пчв1')) eqDoc = 'owen-pchv1-re';\nelse if (eq.includes('пчв0')) eqDoc = 'owen-pchv0-re';\nelse if (eq.includes('регламент')) eqDoc = 'svc-reglament-v2';\nconst hits = raw.map(h => {\n  const text = h.payload?.text || '';\n  const section = h.payload?.section || '';\n  const ds = stems(text);\n  const ss = stems(section);\n  let cov = 0, secCov = 0;\n  if (qs.size) {\n    let c = 0, sc = 0;\n    for (const st of qs) { if (ds.has(st)) c++; if (ss.has(st)) sc++; }\n    cov = c / qs.size; secCov = sc / qs.size;\n  }\n  const dense = Number(h.score || 0);\n  const docBoost = (eqDoc && h.payload?.doc_id === eqDoc) ? W_DOC : 0;\n  return {\n    score: dense + W_LEX * cov + W_SEC * secCov + docBoost,\n    dense_score: dense, lexical_cov: cov, section_cov: secCov, doc_boost: docBoost, doc_id: h.payload?.doc_id,\n    point_id: h.id,\n    source_title: h.payload?.source_title,\n    short_title: h.payload?.short_title,\n    page: h.payload?.page,\n    page_end: h.payload?.page_end,\n    section: h.payload?.section,\n    category: h.payload?.category,\n    doc_type: h.payload?.doc_type,\n    tokens_est: h.payload?.tokens_est,\n    text: h.payload?.text,\n  };\n});\nhits.sort((x, y) => y.score - x.score);\nreturn [{ json: { ...q, qdrant_ok: true, hits, best_score: hits.length ? hits[0].score : 0 } }];"
+      },
+      "id": "b1b6fe1e-d67d-50b8-b473-16e924616934",
+      "name": "RAG: оценка релевантности",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.qdrant_ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "cf0fdf1d-5dc4-5d79-a09e-713bd05bb0ad",
+      "name": "RAG: Qdrant ответил?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Порог релевантности: стартовое значение 0.75 (бриф), финальное — после калибровки на evals.\n// Порог читается из $env.NW02_RAG_THRESHOLD (калибровка без правки кода), дефолт 0.75.\nconst q = $('RAG: оценка релевантности').first().json;\nlet threshold = 0.75;\ntry { const e = $env.NW02_RAG_THRESHOLD; if (e !== undefined && e !== '' && !isNaN(Number(e))) threshold = Number(e); } catch (e) {}\nconst hits = (q.hits || []).filter(h => (h.score || 0) >= threshold).slice(0, 3);\nconst found = hits.length > 0;\nconst best = q.hits && q.hits.length ? q.hits[0] : null;\n\nconst SYS_PROMPT = [\n  'Ты — сервисный консультант компании по обслуживанию промышленного оборудования.',\n  'Тебе даны фрагменты технической документации (КОНТЕКСТ).',\n  'Отвечай ТОЛЬКО на основе приведённого контекста.',\n  'Если в контексте нет ответа на вопрос клиента — верни строго {\"answer_available\": false} без текста ответа.',\n  'Если ответ есть — верни строго JSON без markdown: {\"answer_available\": true, \"answer\": \"<конкретные шаги или факт, 2-4 предложения>\", \"source\": \"<название документа>, стр. <N>, раздел <название>\"}',\n  'В поле source обязательно должны быть все три части: название документа, номер страницы и название раздела (как в заголовке фрагмента).',\n  'Если во фрагментах нет конкретного ответа (шагов, чисел, параметров) — не пересказывай общие слова, а верни {\"answer_available\": false}.',\n  'Не используй знания вне контекста. Не придумывай страницу или раздел.',\n  'В поле source указывай название документа, страницу и раздел именно того фрагмента, где находится ответ. Страницы фрагмента размечены маркерами [стр. N]: маркер открывает страницу N, и все предложения после него до следующего маркера относятся к странице N. Указывай ту страницу, на которой стоит предложение с ответом.',\n].join('\\n');\n\nlet context = '';\nhits.forEach((h, i) => {\n  const pages = h.page === h.page_end ? ('стр. ' + h.page) : ('стр. ' + h.page + '–' + h.page_end);\n  context += '\\n\\n### Фрагмент ' + (i + 1) + '. ' + h.source_title + ' — ' + pages + ' — раздел: ' + h.section + '\\n' + h.text + '\\n';\n});\n\nconst gen_body = found ? JSON.stringify({\n  model: 'GigaChat',\n  messages: [\n    { role: 'system', content: SYS_PROMPT + '\\n\\nКОНТЕКСТ:\\n' + context },\n    { role: 'user', content: 'Вопрос клиента: ' + q.issue_text + '\\nОборудование: ' + q.equipment + '\\nРезюме обращения: ' + (q.summary || '—') },\n  ],\n  temperature: 0.1,\n  max_tokens: 500,\n  stream: false,\n}) : null;\n\nreturn [{ json: {\n  ...q,\n  threshold,\n  found,\n  hits,\n  best_score: best ? best.score : null,\n  context_chars: context.length,\n  gen_body,\n} }];"
+      },
+      "id": "570c0243-27bf-56ad-9196-ba8e827148a5",
+      "name": "RAG: выбрать контекст",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3700,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.found }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "53b6d968-5e2c-55f3-b9db-cb5375aa6e96",
+      "name": "RAG: контекст найден?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3920,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://gigachat.devices.sberbank.ru/api/v1/chat/completions",
+        "options": {
+          "timeout": 90000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "allowUnauthorizedCerts": true
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.gen_body }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Токен GigaChat').first().json.access_token }}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        }
+      },
+      "id": "78d0a4a5-48e9-593f-bb0b-25d8a8608990",
+      "name": "RAG: генерация ответа",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4140,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Проверка ответа модели: цитата должна соответствовать реально найденному фрагменту\n// (документ + страница в диапазоне фрагмента + раздел). Иначе — отказ и эскалация.\nconst sel = $('RAG: выбрать контекст').first().json;\nconst c = $('Разбор ответа ИИ').first().json;\nconst resp = $input.first().json || {};\nconst base = {\n  request_id: c.request_id, client_name: c.client_name, email: c.email, equipment: c.equipment,\n  issue_text: c.issue_text, category: c.category, priority: c.priority, summary: c.summary,\n  answer_mode: 'escalated', answer: null, source_title: null, source_page: null, source_section: null,\n  top_score: sel.best_score, threshold: sel.threshold, hits_count: (sel.hits || []).length,\n  kb_used: false, rag_generated: false,\n};\nconst escalate = (reason, extra = {}) => ({ json: { ...base, escalate: true, escalation_reason: reason, ...extra } });\n// Контекст не найден порогом релевантности — генерация не запускалась.\nif (sel.found === false) return escalate('low_relevance');\nconst norm = (s) => String(s || '').toLowerCase().replace(/[«»\"'`]/g, '').replace(/[.,;:()–—-]/g, ' ').replace(/\\s+/g, ' ').trim();\nconst words = (s) => norm(s).split(' ').filter(w => w.length > 2);\n\nlet raw = resp?.choices?.[0]?.message?.content;\nif (!raw) return escalate('llm_unavailable', { llm_error: JSON.stringify(resp).slice(0, 200) });\nlet text = String(raw).trim().replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/, '');\nlet parsed;\nlet repaired = false;\ntry { parsed = JSON.parse(text); } catch (e) {\n  const m = text.match(/\\{[\\s\\S]*\\}/); if (m) { try { parsed = JSON.parse(m[0]); } catch (e2) {} }\n}\nif (!parsed || typeof parsed !== 'object' || typeof parsed.answer_available !== 'boolean') {\n  // GigaChat иногда отдаёт невалидный JSON (пример Q10 24.12: обрезанный заголовок раздела с \"(SLA\").\n  // Салважим поля регулярками — ответ всё равно проходит проверку цитаты и смысловую сверку ниже.\n  const mAV = text.match(/\"answer_available\"\\s*:\\s*(true|false)/);\n  if (mAV) {\n    let a = null, s = null;\n    const ma = text.match(/\"answer\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"/);\n    if (ma) a = ma[1].replace(/\\\\\"/g, '\"').replace(/\\\\n/g, '\\n');\n    const ms = text.match(/\"source\"\\s*:\\s*\"([^\"]*)/);\n    if (ms) s = ms[1].trim();\n    parsed = { answer_available: mAV[1] === 'true', answer: a || '', source: s || '' };\n    repaired = true;\n  }\n}\nif (!parsed || typeof parsed !== 'object' || typeof parsed.answer_available !== 'boolean') {\n  return escalate('parse_error', { raw_answer: text.slice(0, 300) });\n}\nif (parsed.answer_available === false) return escalate('model_no_answer');\nconst answer = String(parsed.answer || '').trim();\nconst srcRaw = String(parsed.source || '').trim();\nif (answer.length < 10) return escalate('model_no_answer');\nif (!srcRaw) return escalate('source_not_in_context');\n\nconst pageM = srcRaw.match(/стр(?:аница|аницы|\\.)?\\s*(\\d+)/i);\nconst secM = srcRaw.match(/раздел[:\\s]*([^,;]+)$/i) || srcRaw.match(/раздел[:\\s]*([^,;]+)/i);\nconst srcNoPage = norm(srcRaw.replace(/стр(?:аница|аницы|\\.)?\\s*\\d+/i, ' ').replace(/раздел[:\\s]*.*$/i, ' '));\nlet claimedSection = secM ? secM[1].trim() : '';\n\nif (!pageM) return escalate('source_not_in_context', { parsed_source: srcRaw.slice(0, 200) });\nconst claimedPage = Number(pageM[1]);\n\n// Ищем фрагмент, которому соответствует цитата\nlet match = null, matchScore = -1;\nfor (const h of sel.hits || []) {\n  // документ: совпадение цитаты с полным названием (взаимное вхождение) либо по значимым словам\n  const a = words(srcNoPage), b = words(h.source_title);\n  const inter = a.filter(w => b.includes(w)).length;\n  const docOk = norm(srcNoPage).length > 5 && (norm(h.source_title).includes(srcNoPage) || srcNoPage.includes(norm(h.source_title)) || inter >= Math.min(3, Math.ceil(b.length * 0.4)));\n  if (!docOk) continue;\n  if (claimedPage < h.page || claimedPage > h.page_end) continue;\n  // раздел: вхождение либо пересечение слов\n  let secOk = false;\n  if (claimedSection) {\n    const cs = norm(claimedSection), hs = norm(h.section);\n    const sw = words(claimedSection), hw = words(h.section);\n    const sint = sw.filter(w => hw.includes(w)).length;\n    secOk = cs.length > 3 && (hs.includes(cs) || cs.includes(hs) || (sw.length > 0 && sint / sw.length >= 0.6));\n  }\n  // Итоговый скор соответствия: заголовок + раздел\n  const score = inter + (secOk ? 5 : 0) + (h.page === claimedPage ? 1 : 0);\n  if (secOk && score > matchScore) { match = h; matchScore = score; }\n}\n// Если модель не указала раздел, но документ и страница точно совпали с найденным фрагментом —\n// берём раздел из метаданных фрагмента (источник остаётся заземлённым на контекст).\nif (!match && !claimedSection) {\n  let m2 = null, m2s = -1;\n  for (const h of sel.hits || []) {\n    const b = words(h.source_title);\n    const a = words(srcNoPage);\n    const inter = a.filter(w => b.includes(w)).length;\n    const docOk = norm(srcNoPage).length > 5 && (norm(h.source_title).includes(norm(srcNoPage)) || norm(srcNoPage).includes(norm(h.source_title)) || inter >= Math.min(3, Math.ceil(b.length * 0.4)));\n    if (!docOk) continue;\n    if (claimedPage < h.page || claimedPage > h.page_end) continue;\n    const sc = inter + (h.page === claimedPage ? 1 : 0);\n    if (sc > m2s) { m2 = h; m2s = sc; }\n  }\n  if (m2) { match = m2; matchScore = m2s; claimedSection = String(m2.section || ''); }\n}\nif (!match) return escalate('source_not_in_context', { parsed_source: srcRaw.slice(0, 200), parsed_page: claimedPage });\n\n// ── Смысловая сверка (v2 hardening, шаг 2 обзора качества) ────────────────────\n// Проверяем не только метаданные цитаты, но и то, что ключевые сущности ответа\n// (числа, коды параметров, обозначения разъёмов, роли) реально есть в найденном фрагменте.\n// Пример, который это ловит: ответ называет число/код/роль, которых нет во фрагменте.\nconst gNorm = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[–—]/g, '-').replace(/,/g, '.');\nconst fragText = gNorm(match.text);\nconst ansNorm = gNorm(answer);\nconst rawTokens = ansNorm.match(/[a-zа-я]{0,4}[.\\-]?\\d+(?:[.,]\\d+)?|[a-z]{2,}[.\\-][a-z0-9]+/g) || [];\nconst isModelName = (t) => /^пчв\\d$/.test(t);\nconst groundingMissing = [];\nfor (const t of [...new Set(rawTokens)]) {\n  if (isModelName(t)) continue;          // имя модели может быть в вопросе, а не в тексте руководства\n  if (/^\\d$/.test(t)) continue;          // одиночные цифры (нумерация шагов ответа) не проверяем\n  const variants = [t, t.replace(/[.\\-]/g, '')];\n  if (!variants.some(v => fragText.includes(v))) groundingMissing.push(t);\n}\nconst ROLE_WORDS = ['менеджер поддержки', 'инженер по обслуживанию', 'сервисный инженер', 'специалист по гарантии', 'руководитель сервисного отдела'];\nfor (const r of ROLE_WORDS) {\n  if (ansNorm.includes(r) && !fragText.includes(r)) groundingMissing.push(r);\n}\n// Смысловая связка «роль ↔ категория»: модель может назвать существующую в тексте роль,\n// но перепутать строку таблицы (пример Q12 до пер-секционного чанкинга: «менеджер поддержки»\n// для категории «обслуживание»). Требуем, чтобы такая пара реально встречалась во фрагменте.\nconst RC_ROLES = ['менеджер поддержки', 'инженер по обслуживанию', 'сервисный инженер', 'специалист по гарантии', 'руководитель сервисного отдела'];\nconst RC_CATS = ['ремонт', 'гарантия', 'консультация', 'обслуживание'];\nconst rcAnswerPairs = new Set();\nfor (const role of RC_ROLES) {\n  let ri = ansNorm.indexOf(role);\n  while (ri >= 0) {\n    for (const cat of RC_CATS) {\n      const re = new RegExp('(?:категори[ия]|категории)?\\\\s*[«\"]?' + cat + '(?:[»\"]|ы)?', 'g');\n      let cm; while ((cm = re.exec(ansNorm))) { if (Math.abs(ri - cm.index) <= 70) rcAnswerPairs.add(role + '|' + cat); }\n    }\n    ri = ansNorm.indexOf(role, ri + 1);\n  }\n}\nfor (const pair of rcAnswerPairs) {\n  const [role, cat] = pair.split('|');\n  let ok = false;\n  let hi = fragText.indexOf(role);\n  while (hi >= 0) {\n    if (new RegExp('^[\\\\s\\\\S]{0,80}?' + cat).test(fragText.slice(hi + role.length))) { ok = true; break; }\n    hi = fragText.indexOf(role, hi + 1);\n  }\n  if (!ok) groundingMissing.push('pair:' + role + '/' + cat);\n}\nif (groundingMissing.length) return escalate('answer_not_grounded', { parsed_source: srcRaw.slice(0, 200), parsed_page: claimedPage, grounding_missing: groundingMissing.slice(0, 12), answer });\n\nreturn [{ json: {\n  ...base,\n  escalate: false, escalation_reason: null,\n  answer: answer, answer_mode: 'rag', rag_generated: true, kb_used: true,\n  source_title: match.source_title, source_page: claimedPage,\n  // канонический раздел — из payload фрагмента (модель могла обрезать заголовок, пример Q10 24.12)\n  source_section: String(match.section || claimedSection),\n  source_page_start: match.page, source_page_end: match.page_end,\n  source_match_score: match.score, parsed_source: srcRaw, json_repaired: repaired,\n} }];"
+      },
+      "id": "4075e2f4-26f9-5e80-b75f-e4a989d7a988",
+      "name": "RAG: проверка ответа",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4360,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.escalate }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b878be8b-bdf7-5a61-827c-4bbf4cd437db",
+      "name": "RAG: нужна эскалация?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4580,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Официальная рекомендация для ветки RAG: ответ модели + проверенный источник.\nconst g = $('RAG: проверка ответа').first().json;\nconst SLA = { 'высокий': '4 рабочих часа', 'средний': '8 рабочих часов', 'низкий': '1 рабочий день' };\nconst RESP = { 'гарантия': 'Специалист по гарантии', 'ремонт': 'Сервисный инженер', 'консультация': 'Менеджер поддержки', 'обслуживание': 'Инженер по обслуживанию' };\nconst deadline = SLA[g.priority] || SLA['средний'];\nconst responsible = RESP[g.category] || 'Менеджер поддержки';\nconst source_line = g.source_title + ', стр. ' + g.source_page + ', раздел ' + g.source_section;\nconst recommendation = [g.answer, '', 'Источник: ' + source_line, '', 'Срок первого ответа: ' + deadline + '.', 'Ответственный: ' + responsible + '.', '', 'Это предварительная рекомендация по документации. Окончательное решение принимает сервисный инженер после проверки оборудования.'].join('\\n');\nreturn [{ json: { ...g, recommendation, responsible, deadline, source_line, kb_used: true } }];"
+      },
+      "id": "52c05230-925b-5f2f-8646-1dd69aae51e0",
+      "name": "RAG: рекомендация",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4820,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Отказ: ответа нет / не подтверждён источник → эскалация инженеру.\nconst g = $('RAG: проверка ответа').first().json;\nconst SLA = { 'высокий': '4 рабочих часа', 'средний': '8 рабочих часов', 'низкий': '1 рабочий день' };\nconst RESP = { 'гарантия': 'Специалист по гарантии', 'ремонт': 'Сервисный инженер', 'консультация': 'Менеджер поддержки', 'обслуживание': 'Инженер по обслуживанию' };\nconst deadline = SLA[g.priority] || SLA['средний'];\nconst responsible = RESP[g.category] || 'Менеджер поддержки';\nconst REASONS = {\n  model_no_answer: 'модель ответила, что в предоставленном контексте ответа нет',\n  parse_error: 'ответ модели не соответствует требуемому формату',\n  source_not_in_context: 'ответ модели не подтверждён источником из найденных фрагментов',\n  answer_not_grounded: 'ключевые сущности ответа (числа, коды, роли) не подтверждаются найденным фрагментом',\n  llm_unavailable: 'сервис GigaChat не вернул ответ',\n  low_relevance: 'найденные фрагменты ниже порога релевантности',\n};\nconst why = REASONS[g.escalation_reason] || g.escalation_reason || 'ответ в базе знаний не найден';\nconst recommendation = [\n  'ответ в базе знаний не найден',\n  'Причина: ' + why + '.',\n  '',\n  'Обращение передано инженеру: ' + responsible + '. Он свяжется с клиентом в срок первого ответа: ' + deadline + '.',\n  '',\n  'Это предварительная рекомендация. Окончательное решение принимает сервисный инженер после проверки оборудования.',\n].join('\\n');\nreturn [{ json: { ...g, recommendation, responsible, deadline, kb_used: false, answer_mode: 'escalated', source_line: null } }];"
+      },
+      "id": "e09241aa-ef2a-5da5-914b-f8415701a9b1",
+      "name": "RAG: эскалация инженеру",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4820,
+        470
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Fallback: Qdrant недоступен → прежняя табличная knowledge_base (типовая инструкция по категории).\nconst kb = $input.first().json || {};\nconst c = $('Разбор ответа ИИ').first().json;\nconst SLA = { 'высокий': '4 рабочих часа', 'средний': '8 рабочих часов', 'низкий': '1 рабочий день' };\nconst RESP = { 'гарантия': 'Специалист по гарантии', 'ремонт': 'Сервисный инженер', 'консультация': 'Менеджер поддержки', 'обслуживание': 'Инженер по обслуживанию' };\nconst deadline = SLA[c.priority] || SLA['средний'];\nconst responsible = RESP[c.category] || 'Менеджер поддержки';\nconst instruction = String(kb.instruction_text || '').trim();\nconst fallback = 'Специалист изучит обращение и свяжется с вами.';\nconst recommendation = [\n  instruction || fallback,\n  '',\n  'Срок первого ответа: ' + deadline + '.',\n  'Ответственный: ' + responsible + '.',\n  '',\n  'Резервный режим: поиск по техническим документам (Qdrant) недоступен. Инструкция подобрана по категории из таблицы типовых рекомендаций и подлежит проверке инженером.',\n  '', 'Это предварительная рекомендация. Окончательное решение принимает сервисный инженер после проверки оборудования.',\n].join('\\n');\nreturn [{ json: { ...c, recommendation, responsible, deadline, kb_used: !!instruction, answer_mode: 'fallback', answer: null, source_title: null, source_page: null, source_section: null, source_line: null, fallback_reason: $('RAG: подготовить поиск Qdrant').first().json.fallback_reason || 'qdrant_unavailable' } }];"
+      },
+      "id": "9a1672ee-3413-5fd1-bff4-a2b489bc42f3",
+      "name": "Fallback: рекомендация (таблица)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4820,
+        760
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## RAG-контур (этап 4)\n\nЗапрос = оборудование + описание + резюме ИИ.\nЛокальная модель paraphrase-multilingual-MiniLM-L12-v2\n(384 dims, ONNX) → Qdrant `nw02_kb` top-3.\nПорог score — из $env.NW02_RAG_THRESHOLD, старт 0.75.\n\nОтвет строится ТОЛЬКО по найденному контексту.\nПроверка цитаты: документ, страница в диапазоне\nфрагмента, раздел — из payload, а не из ответа модели.\n\nОтказ: score ниже порога / модель ответила\nanswer_available=false / цитата не подтверждена →\n«ответ в базе знаний не найден» → in_progress,\nзадача «Требуется инженер», письмо «передано инженеру».\n\nФолбэк: Qdrant/эмбеддинг недоступны → табличная\nknowledge_base по категории; рекомендация помечается\nкак типовая и проверяется инженером.",
+        "height": 460,
+        "width": 420,
+        "color": 2
+      },
+      "id": "64a0436c-840a-573e-a492-95e2e0ded558",
+      "name": "Заметка — RAG-контур",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        2140,
+        620
+      ],
+      "typeVersion": 1
+    }
+  ],
+  "connections": {
+    "Форма обращения": {
+      "main": [
+        [
+          {
+            "node": "Проверка полноты",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Проверка полноты": {
+      "main": [
+        [
+          {
+            "node": "Валидация пройдена?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Валидация пройдена?": {
+      "main": [
+        [
+          {
+            "node": "Снять истёкшие",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Сохранить обращение (new)": {
+      "main": [
+        [
+          {
+            "node": "Запись создана?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Токен GigaChat": {
+      "main": [
+        [
+          {
+            "node": "Классификация ИИ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Классификация ИИ": {
+      "main": [
+        [
+          {
+            "node": "Разбор ответа ИИ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Разбор ответа ИИ": {
+      "main": [
+        [
+          {
+            "node": "RAG: поисковый запрос",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Найти инструкцию": {
+      "main": [
+        [
+          {
+            "node": "Fallback: рекомендация (таблица)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Подготовка задачи": {
+      "main": [
+        [
+          {
+            "node": "Задача в Битрикс24",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Задача в Битрикс24": {
+      "main": [
+        [
+          {
+            "node": "Сохранить bitrix_task_id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Письмо клиенту": {
+      "main": [
+        [
+          {
+            "node": "Статус обращения",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Снять истёкшие": {
+      "main": [
+        [
+          {
+            "node": "Проверить дубль",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Проверить дубль": {
+      "main": [
+        [
+          {
+            "node": "Дубль найден?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Дубль найден?": {
+      "main": [
+        [
+          {
+            "node": "Журнал дублей",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Сохранить обращение (new)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Журнал дублей": {
+      "main": [
+        [
+          {
+            "node": "Письмо о дубле",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Запись создана?": {
+      "main": [
+        [
+          {
+            "node": "Токен GigaChat",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Найти исходную",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Найти исходную": {
+      "main": [
+        [
+          {
+            "node": "Журнал дублей (гонка)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Журнал дублей (гонка)": {
+      "main": [
+        [
+          {
+            "node": "Письмо о дубле (гонка)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram: срочное?": {
+      "main": [
+        [
+          {
+            "node": "Приоритет высокий?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Приоритет высокий?": {
+      "main": [
+        [
+          {
+            "node": "Telegram инженеру",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Письмо клиенту",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram инженеру": {
+      "main": [
+        [
+          {
+            "node": "Письмо клиенту",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Сохранить bitrix_task_id": {
+      "main": [
+        [
+          {
+            "node": "Telegram: срочное?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG: поисковый запрос": {
+      "main": [
+        [
+          {
+            "node": "RAG: эмбеддинг запроса",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG: эмбеддинг запроса": {
+      "main": [
+        [
+          {
+            "node": "RAG: подготовить поиск Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG: подготовить поиск Qdrant": {
+      "main": [
+        [
+          {
+            "node": "RAG: есть вектор запроса?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG: есть вектор запроса?": {
+      "main": [
+        [
+          {
+            "node": "RAG: поиск в Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Найти инструкцию",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG: поиск в Qdrant": {
+      "main": [
+        [
+          {
+            "node": "RAG: оценка релевантности",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG: оценка релевантности": {
+      "main": [
+        [
+          {
+            "node": "RAG: Qdrant ответил?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG: Qdrant ответил?": {
+      "main": [
+        [
+          {
+            "node": "RAG: выбрать контекст",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Найти инструкцию",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG: выбрать контекст": {
+      "main": [
+        [
+          {
+            "node": "RAG: контекст найден?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG: контекст найден?": {
+      "main": [
+        [
+          {
+            "node": "RAG: генерация ответа",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RAG: проверка ответа",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG: генерация ответа": {
+      "main": [
+        [
+          {
+            "node": "RAG: проверка ответа",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG: проверка ответа": {
+      "main": [
+        [
+          {
+            "node": "RAG: нужна эскалация?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG: нужна эскалация?": {
+      "main": [
+        [
+          {
+            "node": "RAG: эскалация инженеру",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RAG: рекомендация",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG: рекомендация": {
+      "main": [
+        [
+          {
+            "node": "Подготовка задачи",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG: эскалация инженеру": {
+      "main": [
+        [
+          {
+            "node": "Подготовка задачи",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback: рекомендация (таблица)": {
+      "main": [
+        [
+          {
+            "node": "Подготовка задачи",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Europe/Moscow"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": [],
+  "id": "Nw02ServiceDesk02"
+}

@@ -1,0 +1,6 @@
+ id | original_request_id |     attempted_email     | attempted_equipment |      hash16      |   attempted    
+----+---------------------+-------------------------+---------------------+------------------+----------------
+  2 | SR-MXYQPAW1-CZY4    | double.test@example.com | Насос ДП-300        | fb622e89fbdedd55 | 22.12 16:28:48
+  3 | SR-MXYQRQ7H-VUQJ    | case.test@example.com   | насос рег-500       | 4010c38b382ae233 | 22.12 16:30:43
+(2 rows)
+

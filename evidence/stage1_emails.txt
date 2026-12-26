@@ -1,0 +1,7 @@
+  Обращение SR-MXYQTZH9-77M4 принято         -> client.a@example.com
+  Обращение SR-MXYQTA6H-CBV3 принято         -> client.a@example.com
+  Обращение уже принято — SR-MXYQRQ7H-VUQJ   -> case.test@example.com
+  Обращение SR-MXYQPAW1-CZY4 принято         -> double.test@example.com
+  Обращение уже принято — SR-MXYQPAW1-CZY4   -> double.test@example.com
+  Обращение SR-MXYQI0VI-169I принято         -> double.test@example.com
+  Обращение SR-MXYQ9UTG-XUM6 принято         -> double.test@example.com

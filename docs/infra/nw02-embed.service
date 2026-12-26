@@ -1,0 +1,16 @@
+[Unit]
+Description=NW02 v2 local embeddings service (fastembed/ONNX, 172.18.0.1:8770)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/nw02_v2/rag
+ExecStart=/root/nw02_v2/rag/venv/bin/python -u /root/nw02_v2/rag/embed_service.py
+Restart=always
+RestartSec=5
+StandardOutput=append:/root/nw02_v2/rag/embed_service.log
+StandardError=append:/root/nw02_v2/rag/embed_service.log
+
+[Install]
+WantedBy=multi-user.target

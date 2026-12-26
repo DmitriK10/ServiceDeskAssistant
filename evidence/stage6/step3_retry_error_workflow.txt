@@ -1,0 +1,13 @@
+Nw02ServiceDesk02 | errorWorkflow=<ERROR_WORKFLOW_ID> | retryOnFail: Токен GigaChat, Классификация ИИ, Задача в Битрикс24, Письмо клиенту, Письмо о дубле, Письмо о дубле (гонка), Telegram инженеру
+Nw02ClosedLoop01 | errorWorkflow=<ERROR_WORKFLOW_ID> | retryOnFail: Получить задачу Б24, Письмо клиенту: заявка закрыта
+Nw02RagIndex01 | errorWorkflow=<ERROR_WORKFLOW_ID> | retryOnFail: Qdrant: создать коллекцию nw02_kb, Эмбеддинги фрагментов, Qdrant: upsert точек
+
+Активность:
+  Nw02ClosedLoop01 active=1
+  Nw02GcTest00001 active=0
+  Nw02GcTest00002 active=1
+  Nw02RagIndex01 active=1
+  Nw02ServiceDesk01 active=0
+  Nw02ServiceDesk02 active=1
+  Nw02SlaControl01 active=1
+  Nw02V2CryptoTest active=1

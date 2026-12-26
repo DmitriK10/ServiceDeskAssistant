@@ -1,0 +1,28 @@
+=== nginx location (secret masked) ===
+60:        limit_req zone=nw02_form burst=15 nodelay;
+71:    location /nw02-hook/webhook/ {
+73:        limit_req zone=nw02_hook burst=10 nodelay;
+
+limit_req_zone $binary_remote_addr zone=nw02_hook:10m rate=30r/m;
+limit_req_zone $binary_remote_addr zone=nw02_form:10m rate=20r/m;
+limit_req_status 429;
+
+=== bitrix_events after hardening tests ===
+ id |    event     | task_id |      outcome      |    t     
+----+--------------+---------+-------------------+----------
+ 14 | ONTASKUPDATE |      59 | already_completed | 18:47:28
+ 13 | ONTASKUPDATE |      59 | completed         | 18:47:23
+ 12 | ONTASKUPDATE |      59 | unauthorized      | 18:47:01
+ 11 | ONTASKADD    |      59 | ignored_event     | 18:46:57
+ 10 | ONTASKUPDATE |      49 | completed         | 15:36:20
+  9 | ONTASKADD    |      49 | ignored_event     | 15:36:01
+(6 rows)
+
+
+=== task 59: completed via secret webhook, repeat = already_completed ===
+    request_id    |  status   | completed 
+------------------+-----------+-----------
+ SR-MY1NIOT6-BYNV | completed | 18:47:22
+(1 row)
+
+=== HTTP codes: no-secret via HTTPS=403; secret ONTASKADD=200(ignored_event); direct n8n no-secret -> unauthorized; 40 flood: 29x429 / 11x404; close id13, repeat id14 ===

@@ -1,0 +1,262 @@
+{
+  "id": "Nw02SlaControl01",
+  "name": "NW02 — Контроль SLA сервисных обращений",
+  "active": true,
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Контроль SLA\n\n**Расписание:** каждый час\n\n**Логика по ТЗ (шаг 10):**\n1. Найти `new` и `in_progress`\n2. Отфильтровать старше 24 ч\n3. Статус → `overdue`\n4. Письмо ответственному\n\n**Почему отдельный сценарий:**\nконтроль сроков не должен зависеть\nот прихода новых заявок.",
+        "height": 420,
+        "width": 360,
+        "color": 3
+      },
+      "id": "8f8deed8-08aa-5717-b469-71db4889cf08",
+      "name": "Заметка — контроль SLA",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -460,
+        -80
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "34e4c3ad-0ee7-5ff2-9cbc-cee876797bec",
+      "name": "Расписание — каждый час",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [
+        0,
+        0
+      ],
+      "typeVersion": 1.2
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Шаг 10 ТЗ: обращения new/in_progress старше 24 часов.\n-- Статус overdue ещё не выставлен — иначе выберем повторно.\nSELECT\n  request_id,\n  client_name,\n  email,\n  equipment,\n  category,\n  priority,\n  responsible,\n  status,\n  created_at,\n  ROUND(EXTRACT(EPOCH FROM (now() - created_at)) / 3600) AS hours_open\nFROM service_requests\nWHERE status IN ('new', 'in_progress')\n  AND created_at < now() - interval '24 hours'\nORDER BY created_at\nLIMIT 100;"
+      },
+      "id": "dfbb26b2-0dd8-555c-9c4b-01c618a43f57",
+      "name": "Найти просроченные",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        240,
+        0
+      ],
+      "typeVersion": 2.5,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Проверяем, есть ли просрочки (шаг 10 ТЗ).\n// SQL уже отфильтровал по 24 часам, здесь только считаем.\nconst rows = $input.all();\n\n// Postgres-нода при пустом результате отдаёт одну строку с null\nconst items = rows.filter(r => {\n  const j = r.json || {};\n  return j.request_id != null && String(j.request_id).trim() !== '';\n});\n\nreturn [{\n  json: {\n    has_overdue: items.length > 0,\n    count: items.length,\n    checked_at: new Date().toISOString(),\n  },\n}];"
+      },
+      "id": "daaf4d6d-3f90-52eb-b913-3dc20e287908",
+      "name": "Есть просрочки?",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        480,
+        0
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.has_overdue }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "68dfe169-ca7a-587e-98ac-00a84bcb5115",
+      "name": "Просрочки найдены?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        720,
+        0
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Переводим просроченные в overdue (шаг 10 ТЗ).\n-- Условие по статусу защищает от повторного захвата.\nUPDATE service_requests\nSET status = 'overdue'\nWHERE status IN ('new', 'in_progress')\n  AND created_at < now() - interval '24 hours'\nRETURNING request_id, status;"
+      },
+      "id": "c5cbe35f-87c9-5ee5-a2a6-07b019749ca3",
+      "name": "Статус overdue",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        960,
+        -100
+      ],
+      "typeVersion": 2.5,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Собираем сводку просрочек для письма ответственному.\nconst rows = $('Найти просроченные').all();\n\nconst items = rows\n  .map(r => r.json || {})\n  .filter(j => j.request_id != null && String(j.request_id).trim() !== '');\n\nconst lines = items.map(j => {\n  const hours = Math.round(Number(j.hours_open || 0));\n  return [\n    '• ' + j.request_id + ' — ' + j.category + ' / ' + j.priority,\n    '  Клиент: ' + j.client_name + ' (' + j.email + ')',\n    '  Оборудование: ' + j.equipment,\n    '  Ответственный: ' + j.responsible,\n    '  В работе: ' + hours + ' ч (норма 24 ч)',\n  ].join('\\n');\n});\n\nconst body = [\n  'Просрочено обращений: ' + items.length,\n  '',\n  'Требуют реакции — срок первого ответа 24 часа истёк:',\n  '',\n  lines.join('\\n\\n'),\n  '',\n  'Проверено: ' + new Date().toLocaleString('ru-RU'),\n].join('\\n');\n\nreturn [{\n  json: {\n    subject: 'Просрочено обращений: ' + items.length,\n    body,\n    count: items.length,\n  },\n}];"
+      },
+      "id": "d23cba69-bfa4-509b-bc06-5acbb37f90f5",
+      "name": "Сводка для письма",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        1200,
+        -100
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "fromEmail": "service@n8n-lab.local",
+        "toEmail": "service-lead@n8n-lab.local",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.body }}",
+        "options": {}
+      },
+      "id": "2eb75e51-603c-599d-9353-49a67acf76d6",
+      "name": "Письмо ответственному",
+      "type": "n8n-nodes-base.emailSend",
+      "position": [
+        1440,
+        -100
+      ],
+      "typeVersion": 2.1
+    },
+    {
+      "parameters": {},
+      "id": "7efa14c6-47de-5718-9c21-c695be394c32",
+      "name": "Просрочек нет",
+      "type": "n8n-nodes-base.noOp",
+      "position": [
+        960,
+        120
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "content": "## Просрочек нет\n\nСценарий завершается без действий:\nничего не обновляем,\nписем не отправляем.\n\nТак не создаётся лишний шум\nв почте руководителя.",
+        "height": 280,
+        "width": 340,
+        "color": 4
+      },
+      "id": "babd5779-1106-5d95-916c-685bb50bb42c",
+      "name": "Заметка — ветка без просрочек",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1200,
+        120
+      ],
+      "typeVersion": 1
+    }
+  ],
+  "connections": {
+    "Расписание — каждый час": {
+      "main": [
+        [
+          {
+            "node": "Найти просроченные",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Найти просроченные": {
+      "main": [
+        [
+          {
+            "node": "Есть просрочки?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Есть просрочки?": {
+      "main": [
+        [
+          {
+            "node": "Просрочки найдены?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Просрочки найдены?": {
+      "main": [
+        [
+          {
+            "node": "Статус overdue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Просрочек нет",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Статус overdue": {
+      "main": [
+        [
+          {
+            "node": "Сводка для письма",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Сводка для письма": {
+      "main": [
+        [
+          {
+            "node": "Письмо ответственному",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Europe/Moscow"
+  },
+  "pinData": {}
+}

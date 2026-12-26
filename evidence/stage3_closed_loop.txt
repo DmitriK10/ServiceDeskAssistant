@@ -1,0 +1,46 @@
+===== ЭТАП 3: ЗАКРЫТИЕ ЗАЯВКИ ПО ВЕБХУКУ БИТРИКС24 =====
+--- service_requests (loop.test / loop.neg) ---
+    request_id    |         email         |   category   | priority |  status   | bitrix_task_id |    created     |   completed    
+------------------+-----------------------+--------------+----------+-----------+----------------+----------------+----------------
+ SR-MY1JJW5A-831Y | loop.test@example.com | обслуживание | средний  | completed |             47 | 24.12 15:31:56 | 24.12 15:32:41
+ SR-MY1JLVQ3-ZKQ9 | loop.neg@example.com  | обслуживание | средний  | completed |             49 | 24.12 15:33:29 | 24.12 15:36:20
+(2 rows)
+
+--- bitrix_events (все входящие события) ---
+ id |    event     | task_id | new_status |    request_id    |      outcome      |    t     
+----+--------------+---------+------------+------------------+-------------------+----------
+  1 | ONTASKUPDATE |  999999 |            |                  | unknown_task      | 15:31:32
+  2 | ONTASKUPDATE |      47 | 5          | SR-MY1JJW5A-831Y | completed         | 15:32:41
+  3 | ONTASKUPDATE |      47 | 5          | SR-MY1JJW5A-831Y | already_completed | 15:33:02
+  4 | ONTASKUPDATE |         |            |                  | ignored_event     | 15:33:08
+  5 | ONTASKUPDATE |         |            |                  | ignored_event     | 15:33:22
+  6 | ONTASKUPDATE |      47 | 5          | SR-MY1JJW5A-831Y | already_completed | 15:35:37
+  7 | ONTASKUPDATE |      49 | 2          | SR-MY1JLVQ3-ZKQ9 | not_completed     | 15:35:45
+  8 | ONTASKUPDATE |  888888 |            |                  | unknown_task      | 15:35:53
+  9 | ONTASKADD    |      49 |            |                  | ignored_event     | 15:36:01
+ 10 | ONTASKUPDATE |      49 | 5          | SR-MY1JLVQ3-ZKQ9 | completed         | 15:36:20
+(10 rows)
+
+--- задания Б24: статус через API ---
+task 47 | status 5 | closedDate 2026-12-24T15:32:36+03:00 | Обращение SR-MY1JJW5A-831Y · обслуживание · Насос Loop-100
+task 49 | status 5 | closedDate 2026-12-24T15:36:17+03:00 | Обращение SR-MY1JLVQ3-ZKQ9 · обслуживание · Насос Loop-200
+--- executions ClosedLoop ---
+id    status   startedAt              
+----  -------  -----------------------
+7017  success  2026-12-24 12:31:31.932
+7019  success  2026-12-24 12:32:41.410
+7020  success  2026-12-24 12:33:01.585
+7021  success  2026-12-24 12:33:08.832
+7022  success  2026-12-24 12:33:21.832
+7024  success  2026-12-24 12:35:36.829
+7025  success  2026-12-24 12:35:45.073
+7026  success  2026-12-24 12:35:53.206
+7027  success  2026-12-24 12:36:01.454
+7028  success  2026-12-24 12:36:20.293
+--- executions main v2 (24.12) ---
+id    status   startedAt              
+----  -------  -----------------------
+7023  success  2026-12-24 12:33:29.190
+7018  success  2026-12-24 12:31:56.345
+6403  success  2026-12-22 13:51:56.599
+6402  success  2026-12-22 13:51:01.224

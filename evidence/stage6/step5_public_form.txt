@@ -1,0 +1,19 @@
+=== step5: v1 disabled, v2 form public via HTTPS ===
+id                 active
+-----------------  ------
+Nw02ClosedLoop01   1     
+Nw02GcTest00001    0     
+Nw02GcTest00002    1     
+Nw02RagIndex01     1     
+Nw02ServiceDesk01  0     
+Nw02ServiceDesk02  1     
+Nw02SlaControl01   1     
+Nw02V2CryptoTest   1     
+form v1 GET: 404; form v2 via https://vds3095790.my-ihor.ru/form/b7d3f0a1-...: GET 200 (28138 B), POST multipart 200 -> execution 7179 success, request SR-MY1R3ODU-NYW2 processed, task 237
+    request_id    |          email          |  status   | bitrix_task_id 
+------------------+-------------------------+-----------+----------------
+ SR-MY1QXKGT-TS1O | smoke.retry@example.com | processed |            235
+ SR-MY1R3ODU-NYW2 | public.form@example.com | processed |            237
+ SR-MY1RTKR2-OJFY | smoke.env@example.com   | processed |            401
+(3 rows)
+

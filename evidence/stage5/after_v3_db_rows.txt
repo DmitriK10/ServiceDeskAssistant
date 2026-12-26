@@ -1,0 +1,24 @@
+    request_id    |     qid     |   category   | priority |   status    | bitrix_task_id | completed 
+------------------+-------------+--------------+----------+-------------+----------------+-----------
+ SR-MY1P09K3-PN81 | q01@example | консультация | средний  | processed   |            189 | 
+ SR-MY1P0KCM-CRDI | q02@example | консультация | низкий   | processed   |            191 | 
+ SR-MY1P0NHU-EBVX | q03@example | консультация | низкий   | processed   |            193 | 
+ SR-MY1P0QLT-WKD6 | q04@example | консультация | средний  | processed   |            195 | 
+ SR-MY1P0VD9-E14R | q05@example | консультация | низкий   | processed   |            197 | 
+ SR-MY1P0YGN-FI5I | q06@example | консультация | низкий   | processed   |            199 | 
+ SR-MY1P126E-2EWO | q07@example | консультация | низкий   | processed   |            201 | 
+ SR-MY1P15RO-NOKQ | q08@example | консультация | низкий   | processed   |            203 | 
+ SR-MY1P19DN-R3Y8 | q09@example | консультация | низкий   | processed   |            205 | 
+ SR-MY1P1D0D-9U0H | q10@example | консультация | высокий  | processed   |            207 | 
+ SR-MY1P1G56-99XL | q11@example | обслуживание | низкий   | processed   |            209 | 
+ SR-MY1P1J6B-VT7Y | q12@example | обслуживание | средний  | processed   |            211 | 
+ SR-MY1P1MB8-1O50 | q13@example | гарантия     | низкий   | in_progress |            213 | 
+ SR-MY1P1OV1-HENQ | q14@example | обслуживание | средний  | in_progress |            215 | 
+ SR-MY1P1RGQ-LJPF | q15@example | консультация | низкий   | in_progress |            217 | 
+ SR-MY1P1UJ3-144Y | q16@example | гарантия     | низкий   | in_progress |            219 | 
+ SR-MY1P1XQF-3SHM | q17@example | консультация | средний  | in_progress |            221 | 
+ SR-MY1P206O-B3CJ | q18@example | гарантия     | низкий   | in_progress |            223 | 
+ SR-MY1P22OQ-QQR2 | q19@example | консультация | низкий   | in_progress |            225 | 
+ SR-MY1P2625-AH9H | q20@example | консультация | низкий   | in_progress |            227 | 
+(20 rows)
+

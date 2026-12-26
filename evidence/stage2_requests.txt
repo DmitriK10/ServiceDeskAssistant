@@ -1,0 +1,7 @@
+    request_id    |        email        |   category   | priority |  status   | dedup_active 
+------------------+---------------------+--------------+----------+-----------+--------------
+ SR-MXYRH8I9-6X8S | tg.high@example.com | гарантия     | высокий  | processed | t
+ SR-MXYRHVW8-H5YZ | tg.low@example.com  | консультация | средний  | processed | t
+ SR-MXYRJ2OR-BM9O | tg.low2@example.com | консультация | низкий   | processed | t
+(3 rows)
+

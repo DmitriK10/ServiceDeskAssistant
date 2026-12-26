@@ -1,0 +1,48 @@
+# Секреты и локальная конфигурация
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# n8n / Qdrant / локальные данные
+n8n-data/
+qdrant_storage/
+*.sqlite
+*.sqlite3
+*.log
+
+# Модели и кэш эмбеддингов
+models/
+.cache/
+rag/venv/
+rag/models/
+rag/__pycache__/
+
+# Бэкапы и внутренние материалы
+_before_temp_password_hash.txt
+_temp_access_note.txt
+_orig_user_password_hash.txt
+docs/_backup_*/
+docs/Паспорт_стенда_v2.md
+Журнал_v2.md
+
+# Руководства производителя (скачиваются с owen.ru)
+rag/pdf/re_pchv0.pdf
+rag/pdf/re_pchv1_m01.pdf
+rag/pdf/re_pchv3_m01.pdf
+rag/re_pchv*.pages.json
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

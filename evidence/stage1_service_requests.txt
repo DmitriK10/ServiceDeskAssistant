@@ -1,0 +1,13 @@
+    request_id    |   client_name   |          email          |    equipment     |   category   | priority |       responsible       |  status   | dedup_active |      hash16      |    created     
+------------------+-----------------+-------------------------+------------------+--------------+----------+-------------------------+-----------+--------------+------------------+----------------
+ SR-MXKEM8RE-8EXX | Сидоров Алексей | sidorov@example.com     | Компрессор К-500 | ремонт       | высокий  | Сервисный инженер       | overdue   | f            |                  | 11.12 09:43:59
+ SR-MXKEMOBB-KVAX | Кузнецова Мария | kuznetsova@example.com  | Станок СТ-40     | гарантия     | высокий  | Специалист по гарантии  | overdue   | f            |                  | 11.12 13:43:59
+ SR-MXKEN3VJ-Q14G | Петров Иван     | petrov@example.com      | Погрузчик П-200  | консультация | средний  | Менеджер поддержки      | processed | f            |                  | 12.12 15:42:23
+ SR-MXKENJE5-TI5X | Орлова Анна     | orlova@example.com      | Генератор Г-150  | обслуживание | средний  | Инженер по обслуживанию | processed | f            |                  | 12.12 15:42:43
+ SR-MXYQTA6H-CBV3 | Клиент Первый   | client.a@example.com    | Станок СТ-88     | ремонт       | средний  | Сервисный инженер       | processed | f            | dd5f768272841fd3 | 21.12 15:32:25
+ SR-MXYQPAW1-CZY4 | Двойной Клик    | double.test@example.com | Насос ДП-300     | ремонт       | средний  | Сервисный инженер       | processed | t            | fb622e89fbdedd55 | 22.12 16:28:48
+ SR-MXYQRQ7H-VUQJ | Ольга Регистр   | Case.Test@Example.com   | Насос РЕГ-500    | ремонт       | высокий  | Сервисный инженер       | processed | t            | 4010c38b382ae233 | 22.12 16:30:40
+ SR-MXYQTBRJ-AO71 | Клиент Второй   | client.b@example.com    | Станок СТ-88     | ремонт       | средний  | Сервисный инженер       | processed | t            | 335ee76fb068016e | 22.12 16:31:55
+ SR-MXYQTZH9-77M4 | Клиент Первый   | client.a@example.com    | Станок СТ-88     | ремонт       | средний  | Сервисный инженер       | processed | t            | dd5f768272841fd3 | 22.12 16:32:26
+(9 rows)
+

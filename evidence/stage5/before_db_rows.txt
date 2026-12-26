@@ -1,0 +1,24 @@
+    request_id    |     qid     |   category   | priority |  status   | bitrix_task_id | created  
+------------------+-------------+--------------+----------+-----------+----------------+----------
+ SR-MY1OL25I-CGXN | q01@example | консультация | средний  | processed |                | 17:52:49
+ SR-MY1OLAV0-EQLC | q02@example | консультация | низкий   | processed |                | 17:53:00
+ SR-MY1OLDM0-87L7 | q03@example | консультация | низкий   | processed |                | 17:53:03
+ SR-MY1OLFR5-LTO0 | q04@example | консультация | средний  | processed |                | 17:53:06
+ SR-MY1OLHXV-XPBB | q05@example | консультация | низкий   | processed |                | 17:53:09
+ SR-MY1OLK5O-LG3A | q06@example | консультация | низкий   | processed |                | 17:53:12
+ SR-MY1OLMDJ-2KD2 | q07@example | консультация | низкий   | processed |                | 17:53:15
+ SR-MY1OLOOA-KRSO | q08@example | консультация | средний  | processed |                | 17:53:18
+ SR-MY1OLRG3-WU46 | q09@example | консультация | низкий   | processed |                | 17:53:21
+ SR-MY1OLTOP-QLCL | q10@example | консультация | высокий  | processed |                | 17:53:24
+ SR-MY1OLVZ4-N7Q1 | q11@example | обслуживание | низкий   | processed |                | 17:53:27
+ SR-MY1OLY81-M3SI | q12@example | обслуживание | средний  | processed |                | 17:53:30
+ SR-MY1OM0GV-D557 | q13@example | гарантия     | средний  | processed |                | 17:53:33
+ SR-MY1OM38L-Z31T | q14@example | обслуживание | средний  | processed |                | 17:53:37
+ SR-MY1OM99D-0F4M | q15@example | консультация | низкий   | processed |                | 17:53:44
+ SR-MY1OMBKC-LMKO | q16@example | гарантия     | низкий   | processed |                | 17:53:47
+ SR-MY1OMEC5-4BM2 | q17@example | консультация | средний  | processed |                | 17:53:51
+ SR-MY1OMGHT-TT8J | q18@example | гарантия     | низкий   | processed |                | 17:53:54
+ SR-MY1OMJ7W-C2Y1 | q19@example | консультация | низкий   | processed |                | 17:53:57
+ SR-MY1OMLGJ-JH8M | q20@example | консультация | низкий   | processed |                | 17:54:00
+(20 rows)
+

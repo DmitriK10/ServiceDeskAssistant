@@ -1,0 +1,25 @@
+                        Table "public.service_requests"
+     Column     |           Type           | Collation | Nullable |   Default   
+----------------+--------------------------+-----------+----------+-------------
+ request_id     | text                     |           | not null | 
+ client_name    | text                     |           | not null | 
+ email          | text                     |           | not null | 
+ equipment      | text                     |           | not null | 
+ issue_text     | text                     |           | not null | 
+ category       | text                     |           |          | 
+ priority       | text                     |           |          | 
+ recommendation | text                     |           |          | 
+ responsible    | text                     |           |          | 
+ status         | text                     |           | not null | 'new'::text
+ created_at     | timestamp with time zone |           | not null | now()
+ dedup_hash     | text                     |           |          | 
+ dedup_active   | boolean                  |           | not null | true
+Indexes:
+    "service_requests_pkey" PRIMARY KEY, btree (request_id)
+    "idx_service_requests_dedup" btree (dedup_hash, created_at)
+    "idx_sr_category" btree (category)
+    "idx_sr_created" btree (created_at)
+    "idx_sr_sla" btree (status, created_at)
+    "idx_sr_status" btree (status)
+    "uq_service_requests_dedup_active" UNIQUE, btree (dedup_hash) WHERE dedup_active
+

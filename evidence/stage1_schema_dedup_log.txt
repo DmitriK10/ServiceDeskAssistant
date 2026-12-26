@@ -1,0 +1,14 @@
+                                            Table "public.dedup_log"
+        Column        |           Type           | Collation | Nullable |                Default                
+----------------------+--------------------------+-----------+----------+---------------------------------------
+ id                   | integer                  |           | not null | nextval('dedup_log_id_seq'::regclass)
+ dedup_hash           | text                     |           | not null | 
+ original_request_id  | text                     |           | not null | 
+ attempted_email      | text                     |           |          | 
+ attempted_equipment  | text                     |           |          | 
+ attempted_issue_text | text                     |           |          | 
+ attempted_at         | timestamp with time zone |           | not null | now()
+Indexes:
+    "dedup_log_pkey" PRIMARY KEY, btree (id)
+    "idx_dedup_log_hash" btree (dedup_hash, attempted_at)
+

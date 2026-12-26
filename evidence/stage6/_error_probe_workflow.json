@@ -1,0 +1,57 @@
+{
+ "id": "Nw02ErrorProbe01",
+ "name": "NW02 v2 — тест error workflow (временный)",
+ "active": false,
+ "nodes": [
+  {
+   "id": "cd4c713f-2844-4b01-968d-740008a5bc04",
+   "name": "Тестовый вебхук",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    0
+   ],
+   "webhookId": "nw02-error-probe-4b7e11",
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "nw02-error-probe-4b7e11",
+    "responseMode": "onReceived",
+    "options": {}
+   }
+  },
+  {
+   "id": "ac6d28e7-5cea-43a5-a9f7-72649154e187",
+   "name": "Искусственная ошибка",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    220,
+    0
+   ],
+   "parameters": {
+    "jsCode": "throw new Error('NW02 error-workflow probe: намеренная ошибка для проверки алерта');"
+   }
+  }
+ ],
+ "connections": {
+  "Тестовый вебхук": {
+   "main": [
+    [
+     {
+      "parameters": {},
+      "type": "main",
+      "index": 0,
+      "node": "Искусственная ошибка"
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Europe/Moscow",
+  "errorWorkflow": "<ERROR_WORKFLOW_ID>"
+ },
+ "pinData": {}
+}

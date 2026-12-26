@@ -1,0 +1,604 @@
+{
+  "id": "Nw02ClosedLoop01",
+  "name": "NW02 v2 — Closed Loop: статус из Битрикс24",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "nw02-bitrix-loop-change-me",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "dc30a2d5-8c6b-5b47-ac98-f70d4f7a7e5f",
+      "name": "Битрикс24: событие задачи",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "nw02-bitrix-loop-change-me"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Разбираем событие Битрикс24 ONTASKUPDATE.\n// Форматы доставки, которые понимаем:\n//  1) JSON: {\"event\":\"ONTASKUPDATE\",\"data\":{\"FIELDS_BEFORE\":{\"ID\":47},\"FIELDS_AFTER\":{\"ID\":47}}}\n//  2) application/x-www-form-urlencoded: data[FIELDS_AFTER][ID]=47\n//     (n8n отдаёт такие поля плоскими ключами: \"data[FIELDS_AFTER][ID]\")\n//  3) data как JSON-строкой.\n// Документация: data.FIELDS_BEFORE.ID / data.FIELDS_AFTER.ID.\nconst input = $input.first().json || {};\n// v2 hardening (шаг 1 обзора качества): вебхук принимает только запросы с секретным заголовком.\n// Nginx уже отсекает запросы без X-NW02-Secret (403); здесь — вторая линия (если запрос дошёл до n8n напрямую).\nconst hdr = input.headers || {};\nconst providedSecret = String(hdr['x-nw02-secret'] ?? hdr['X-NW02-Secret'] ?? '').trim();\nlet expectedSecret = '';\ntry { expectedSecret = String($env.NW02_LOOP_SECRET || '').trim(); } catch (e) {}\nconst secret_ok = expectedSecret.length > 0 && providedSecret === expectedSecret;\nlet body = input.body ?? input;\nif (typeof body === 'string') {\n  try { body = JSON.parse(body); } catch (e) { body = {}; }\n}\nif (!body || typeof body !== 'object') body = {};\nconst event = String(body.event ?? input.event ?? '').trim().toUpperCase();\n\nfunction pickId(obj) {\n  if (!obj || typeof obj !== 'object') return '';\n  const raw = obj.ID ?? obj.id ?? '';\n  return String(Array.isArray(raw) ? raw[0] : raw).replace(/[^0-9]/g, '');\n}\n\nlet taskId = '';\n\n// 1) вложенный JSON\nlet data = body.data ?? input.data ?? {};\nif (typeof data === 'string') {\n  try { data = JSON.parse(data); } catch (e) { data = {}; }\n}\nif (data && typeof data === 'object') {\n  const after = data.FIELDS_AFTER ?? data.fields_after ?? {};\n  const before = data.FIELDS_BEFORE ?? data.fields_before ?? {};\n  const fields = data.FIELDS ?? data.fields ?? {};\n  taskId = pickId(after) || pickId(before) || pickId(fields);\n}\n\n// 2) form-urlencoded: плоские ключи с квадратными скобками\nif (!taskId) {\n  const flat = obj => {\n    const keys = Object.keys(obj || {});\n    const pick = re => {\n      const k = keys.find(x => re.test(x));\n      if (!k) return '';\n      const v = obj[k];\n      return String(Array.isArray(v) ? v[0] : v).replace(/[^0-9]/g, '');\n    };\n    return pick(/^data\\[FIELDS_AFTER\\]\\[ID\\]$/i)\n        || pick(/^data\\[FIELDS_BEFORE\\]\\[ID\\]$/i)\n        || pick(/^data\\[FIELDS\\]\\[ID\\]$/i);\n  };\n  taskId = flat(body) || (input.query ? flat(input.query) : '');\n}\n\nreturn [{ json: {\n  event: event || 'unknown',\n  task_id: taskId,\n  valid_task_update: event === 'ONTASKUPDATE' && /^[0-9]+$/.test(taskId),\n  secret_ok,\n  received_at: new Date().toISOString(),\n} }];"
+      },
+      "id": "65f87816-fed3-5a40-93f1-849372d6b9e5",
+      "name": "Разобрать событие",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.valid_task_update }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f51be27a-1e27-51d1-88e9-447914e62671",
+      "name": "Событие — обновление задачи?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        480,
+        0
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Ищем обращение, которому принадлежит задача Битрикс24.\nSELECT s.request_id, s.client_name, s.email, s.equipment,\n       s.category, s.priority, s.status, s.completed_at,\n       s.bitrix_task_id\nFROM service_requests s, (SELECT $1::jsonb AS r) q\nWHERE s.bitrix_task_id = (q.r->>'task_id')::bigint\nLIMIT 1;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ task_id: $('Разобрать событие').first().json.task_id }) }}"
+        }
+      },
+      "id": "d08fe6a7-29d1-591e-993b-abcade831c0f",
+      "name": "Найти обращение по задаче",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        760,
+        -120
+      ],
+      "typeVersion": 2.5,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ !!$json.request_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "952c0457-0045-57eb-a5cb-ba34aeadce94",
+      "name": "Обращение найдено?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        1000,
+        -120
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "authentication": "bitrixWebhookApi",
+        "resource": "custom",
+        "apiMethod": "tasks.task.get",
+        "inputType": "json",
+        "jsonBody": "={{ JSON.stringify({ taskId: $('Найти обращение по задаче').first().json.bitrix_task_id }) }}"
+      },
+      "id": "36ef0d41-4f36-552a-a45c-fe30b97ef90d",
+      "name": "Получить задачу Б24",
+      "type": "n8n-nodes-bitrix.bitrix",
+      "typeVersion": 1,
+      "position": [
+        1240,
+        -120
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Код статуса «Завершена» — факт со стенда:\n// tasks.task.getFields → STATUS: 2 Ждёт выполнения, 3 Выполняется,\n// 4 Ожидает контроля, 5 Завершена, 6 Отложена.\n// Событие ONTASKUPDATE передаёт только ID, поэтому статус читаем из API.\nconst COMPLETED_STATUS = '5';\nconst resp = $input.first().json || {};\nconst reg = $('Найти обращение по задаче').first().json || {};\nconst task = resp?.result?.task\n  ?? (Array.isArray(resp?.result) ? resp.result[0] : null);\nconst lookup_ok = !!task && task.id !== undefined;\nconst task_status = task ? String(task.status ?? task.STATUS ?? '') : '';\nconst is_completed = lookup_ok && task_status === COMPLETED_STATUS;\n\nlet outcome;\nif (!lookup_ok) outcome = 'lookup_failed';\nelse if (is_completed) outcome = 'completed_candidate';\nelse outcome = 'not_completed';\n\nreturn [{ json: {\n  ...reg,\n  event: $('Разобрать событие').first().json.event,\n  task_id: String(reg.bitrix_task_id ?? $('Разобрать событие').first().json.task_id ?? ''),\n  task_status,\n  task_title: task?.title || task?.TITLE || '',\n  lookup_ok,\n  is_completed,\n  outcome,\n} }];"
+      },
+      "id": "80ea5505-1b9d-5f89-8ade-54ffe5e840cb",
+      "name": "Проверить статус задачи",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1480,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.is_completed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "de064aff-b878-5b2c-97f8-25640ab1967e",
+      "name": "Задача завершена?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        1720,
+        -120
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Атомарное закрытие: сработает ровно один раз.\n-- Повторная доставка вебхука уже не найдёт completed_at IS NULL.\nUPDATE service_requests s\nSET status = 'completed', completed_at = now()\nFROM (SELECT $1::jsonb AS r) q\nWHERE s.request_id = q.r->>'request_id'\n  AND s.bitrix_task_id = (q.r->>'task_id')::bigint\n  AND s.completed_at IS NULL\n  AND s.status <> 'completed'\nRETURNING s.request_id, s.client_name, s.email, s.equipment,\n          s.status, s.completed_at;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ request_id: $('Проверить статус задачи').first().json.request_id, task_id: $('Проверить статус задачи').first().json.task_id }) }}"
+        }
+      },
+      "id": "d33b2d6b-c0e3-58b9-b699-1fdd12fc8498",
+      "name": "Закрыть обращение (completed)",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        1960,
+        -260
+      ],
+      "typeVersion": 2.5,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ !!$json.request_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "870f9234-596a-5f7d-bb18-f6097ea68081",
+      "name": "Закрыто сейчас?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        2200,
+        -260
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "fromEmail": "service@n8n-lab.local",
+        "toEmail": "={{ $('Закрыть обращение (completed)').first().json.email }}",
+        "subject": "=Ваша заявка {{ $('Закрыть обращение (completed)').first().json.request_id }} закрыта — всё ли работает?",
+        "emailFormat": "text",
+        "text": "={{ 'Здравствуйте, ' + $('Закрыть обращение (completed)').first().json.client_name + '!\\n\\n' + 'Ваша заявка № ' + $('Закрыть обращение (completed)').first().json.request_id + ' по оборудованию «' + $('Закрыть обращение (completed)').first().json.equipment + '» закрыта — специалист отметил задачу как выполненную.\\n\\n' + 'Всё ли работает после обслуживания? Если проблема осталась или появились вопросы — просто ответьте на это письмо, указав номер обращения: мы вернёмся к ней.\\n\\n' + 'Спасибо, что обратились в сервисный отдел.' }}",
+        "options": {}
+      },
+      "id": "bf19695b-b2c0-56cf-915a-4a66a02b67c6",
+      "name": "Письмо клиенту: заявка закрыта",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        2440,
+        -260
+      ],
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Аудит входящих событий Битрикс24 (Closed Loop).\nINSERT INTO bitrix_events (event, task_id, new_status, request_id, outcome)\nSELECT r->>'event', NULLIF(r->>'task_id', '')::bigint,\n       NULLIF(r->>'task_status', ''), NULLIF(r->>'request_id', ''),\n       r->>'outcome'\nFROM (SELECT $1::jsonb AS r) q\nRETURNING id, event, task_id, request_id, outcome, received_at;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ event: $('Проверить статус задачи').first().json.event, task_id: $('Проверить статус задачи').first().json.task_id, task_status: $('Проверить статус задачи').first().json.task_status, request_id: $('Закрыть обращение (completed)').first().json.request_id, outcome: 'completed' }) }}"
+        }
+      },
+      "id": "fe16d0c5-2774-5a8c-bfce-5dd1f2fb479e",
+      "name": "Журнал: completed",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        2680,
+        -260
+      ],
+      "typeVersion": 2.5,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Аудит входящих событий Битрикс24 (Closed Loop).\nINSERT INTO bitrix_events (event, task_id, new_status, request_id, outcome)\nSELECT r->>'event', NULLIF(r->>'task_id', '')::bigint,\n       NULLIF(r->>'task_status', ''), NULLIF(r->>'request_id', ''),\n       r->>'outcome'\nFROM (SELECT $1::jsonb AS r) q\nRETURNING id, event, task_id, request_id, outcome, received_at;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ event: $('Проверить статус задачи').first().json.event, task_id: $('Проверить статус задачи').first().json.task_id, task_status: $('Проверить статус задачи').first().json.task_status, request_id: $('Проверить статус задачи').first().json.request_id, outcome: 'already_completed' }) }}"
+        }
+      },
+      "id": "5507c121-2129-5d2f-96fc-07fdc63a7be0",
+      "name": "Журнал: already_completed",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        2440,
+        -20
+      ],
+      "typeVersion": 2.5,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Аудит входящих событий Битрикс24 (Closed Loop).\nINSERT INTO bitrix_events (event, task_id, new_status, request_id, outcome)\nSELECT r->>'event', NULLIF(r->>'task_id', '')::bigint,\n       NULLIF(r->>'task_status', ''), NULLIF(r->>'request_id', ''),\n       r->>'outcome'\nFROM (SELECT $1::jsonb AS r) q\nRETURNING id, event, task_id, request_id, outcome, received_at;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ event: $('Проверить статус задачи').first().json.event, task_id: $('Проверить статус задачи').first().json.task_id, task_status: $('Проверить статус задачи').first().json.task_status, request_id: $('Проверить статус задачи').first().json.request_id, outcome: $('Проверить статус задачи').first().json.outcome }) }}"
+        }
+      },
+      "id": "e580cd48-dde8-56a6-a330-3607889c0e0c",
+      "name": "Журнал: не завершена",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        1960,
+        40
+      ],
+      "typeVersion": 2.5,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Аудит входящих событий Битрикс24 (Closed Loop).\nINSERT INTO bitrix_events (event, task_id, new_status, request_id, outcome)\nSELECT r->>'event', NULLIF(r->>'task_id', '')::bigint,\n       NULLIF(r->>'task_status', ''), NULLIF(r->>'request_id', ''),\n       r->>'outcome'\nFROM (SELECT $1::jsonb AS r) q\nRETURNING id, event, task_id, request_id, outcome, received_at;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ event: $('Разобрать событие').first().json.event, task_id: $('Разобрать событие').first().json.task_id, task_status: '', request_id: null, outcome: 'unknown_task' }) }}"
+        }
+      },
+      "id": "8b22df93-6d7f-5db8-94db-a42f71c63624",
+      "name": "Журнал: unknown_task",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        1000,
+        100
+      ],
+      "typeVersion": 2.5,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Аудит входящих событий Битрикс24 (Closed Loop).\nINSERT INTO bitrix_events (event, task_id, new_status, request_id, outcome)\nSELECT r->>'event', NULLIF(r->>'task_id', '')::bigint,\n       NULLIF(r->>'task_status', ''), NULLIF(r->>'request_id', ''),\n       r->>'outcome'\nFROM (SELECT $1::jsonb AS r) q\nRETURNING id, event, task_id, request_id, outcome, received_at;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ event: $('Разобрать событие').first().json.event, task_id: $('Разобрать событие').first().json.task_id, task_status: '', request_id: null, outcome: 'ignored_event' }) }}"
+        }
+      },
+      "id": "cb189da9-a8a9-5074-aed8-e4d8114eabe7",
+      "name": "Журнал: прочее событие",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        480,
+        160
+      ],
+      "typeVersion": 2.5,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "content": "## Closed Loop — статус из Битрикс24\n\nPOST-вебхук Битрикс24 `ONTASKUPDATE`\n(событие несёт только ID задачи).\n\n1. Найти обращение по `bitrix_task_id`.\n2. `tasks.task.get` → STATUS = 5 «Завершена».\n3. Атомарный UPDATE: `status='completed'`,\n   `completed_at=now()` только если ещё не закрыто.\n4. Одно письмо клиенту: «заявка закрыта.\n   Всё ли работает?».\n5. Повтор → `already_completed`, без письма.\n   Чужой task_id → `unknown_task`, тихо.\n\nКаждое входящее событие — строка в `bitrix_events`.",
+        "height": 420,
+        "width": 400,
+        "color": 4
+      },
+      "id": "06ffb6c3-cb3f-5ba4-886e-0cd40100e791",
+      "name": "Заметка — Closed Loop",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -40,
+        -420
+      ],
+      "typeVersion": 1
+    },
+    {
+      "id": "6e937b4b-5faa-4169-b25d-fd4dda029563",
+      "name": "Секрет верный?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        310,
+        0
+      ],
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.secret_ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Аудит входящих событий Битрикс24 (Closed Loop).\nINSERT INTO bitrix_events (event, task_id, new_status, request_id, outcome)\nSELECT r->>'event', NULLIF(r->>'task_id', '')::bigint,\n       NULLIF(r->>'task_status', ''), NULLIF(r->>'request_id', ''),\n       r->>'outcome'\nFROM (SELECT $1::jsonb AS r) q\nRETURNING id, event, task_id, request_id, outcome, received_at;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ event: $('Разобрать событие').first().json.event, task_id: $('Разобрать событие').first().json.task_id, task_status: '', request_id: null, outcome: 'unauthorized' }) }}"
+        }
+      },
+      "id": "4c2373eb-ca8e-4cd7-a196-b18cd08f28dc",
+      "name": "Журнал: unauthorized",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        480,
+        260
+      ],
+      "typeVersion": 2.5,
+      "alwaysOutputData": true
+    }
+  ],
+  "connections": {
+    "Битрикс24: событие задачи": {
+      "main": [
+        [
+          {
+            "node": "Разобрать событие",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Разобрать событие": {
+      "main": [
+        [
+          {
+            "node": "Секрет верный?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Событие — обновление задачи?": {
+      "main": [
+        [
+          {
+            "node": "Найти обращение по задаче",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Журнал: прочее событие",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Найти обращение по задаче": {
+      "main": [
+        [
+          {
+            "node": "Обращение найдено?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Обращение найдено?": {
+      "main": [
+        [
+          {
+            "node": "Получить задачу Б24",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Журнал: unknown_task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Получить задачу Б24": {
+      "main": [
+        [
+          {
+            "node": "Проверить статус задачи",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Проверить статус задачи": {
+      "main": [
+        [
+          {
+            "node": "Задача завершена?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Задача завершена?": {
+      "main": [
+        [
+          {
+            "node": "Закрыть обращение (completed)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Журнал: не завершена",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Закрыть обращение (completed)": {
+      "main": [
+        [
+          {
+            "node": "Закрыто сейчас?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Закрыто сейчас?": {
+      "main": [
+        [
+          {
+            "node": "Письмо клиенту: заявка закрыта",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Журнал: already_completed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Письмо клиенту: заявка закрыта": {
+      "main": [
+        [
+          {
+            "node": "Журнал: completed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Секрет верный?": {
+      "main": [
+        [
+          {
+            "parameters": {},
+            "type": "main",
+            "index": 0,
+            "node": "Событие — обновление задачи?"
+          }
+        ],
+        [
+          {
+            "parameters": {},
+            "type": "main",
+            "index": 0,
+            "node": "Журнал: unauthorized"
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Europe/Moscow"
+  },
+  "pinData": {},
+  "tags": []
+}

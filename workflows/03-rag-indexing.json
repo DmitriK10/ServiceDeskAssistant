@@ -1,0 +1,387 @@
+{
+  "id": "Nw02RagIndex01",
+  "name": "NW02 v2 — RAG: индексация базы знаний (Qdrant)",
+  "active": true,
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "4f6d8376-8847-5941-8145-681a22870839",
+      "name": "Ручной запуск индексации",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "nw02-rag-reindex-change-me",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "8cfaf98f-398d-505c-a523-a8ad7464282f",
+      "name": "Вебхук запуска индексации",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        180
+      ],
+      "webhookId": "nw02-rag-reindex-change-me"
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $env.NW02_QDRANT_URL }}/collections/nw02_kb",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"vectors\":{\"size\":384,\"distance\":\"Cosine\"}}"
+      },
+      "id": "f77177d9-93db-5296-a9dd-308565eb4128",
+      "name": "Qdrant: создать коллекцию nw02_kb",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Реестр документов базы знаний NW02 v2 (факт со стенда, 24.12.2026).\n// 1–3: открытые руководства производителя ОВЕН (PDF с owen.ru, скачаны 24.12.2026).\n// 4:   собственный регламент сервисного отдела (написан для проекта, PDF).\nconst docs = [\n  {\n    doc_num: 1,\n    doc_id: 'owen-pchv1-re',\n    file_name: 're_pchv1_m01.pdf',\n    path: '/home/node/rag/pdf/re_pchv1_m01.pdf',\n    source_title: 'ОВЕН ПЧВ1 [М01]. Руководство по эксплуатации (ред. 09.2026, версия 1.17)',\n    short_title: 'ПЧВ1 [М01], руководство по эксплуатации',\n    category: 'Преобразователи частоты ПЧВ1',\n    origin: 'Производитель ОВЕН · https://owen.ru/downloads/re_pchv1_m01.pdf',\n    doc_type: 'manual',\n  },\n  {\n    doc_num: 2,\n    doc_id: 'owen-pchv0-re',\n    file_name: 're_pchv0.pdf',\n    path: '/home/node/rag/pdf/re_pchv0.pdf',\n    source_title: 'ОВЕН ПЧВ0. Руководство по эксплуатации (ред. 06.2026, версия 1.1)',\n    short_title: 'ПЧВ0, руководство по эксплуатации',\n    category: 'Преобразователи частоты ПЧВ0',\n    origin: 'Производитель ОВЕН · https://owen.ru/downloads/re_pchv0.pdf',\n    doc_type: 'manual',\n  },\n  {\n    doc_num: 3,\n    doc_id: 'owen-pchv3-re',\n    file_name: 're_pchv3_m01.pdf',\n    path: '/home/node/rag/pdf/re_pchv3_m01.pdf',\n    source_title: 'ОВЕН ПЧВ3. Руководство по эксплуатации (ред. 02.2026, версия 1.23)',\n    short_title: 'ПЧВ3, руководство по эксплуатации',\n    category: 'Преобразователи частоты ПЧВ3',\n    origin: 'Производитель ОВЕН · https://owen.ru/downloads/re_pchv3_m01.pdf',\n    doc_type: 'manual',\n  },\n  {\n    doc_num: 4,\n    doc_id: 'svc-reglament-v2',\n    file_name: 'reglament_servisnogo_otdela_v2.pdf',\n    path: '/home/node/rag/pdf/reglament_servisnogo_otdela_v2.pdf',\n    source_title: 'Регламент сервисного отдела. Редакция 2.0 (внутренний документ)',\n    short_title: 'Регламент сервисного отдела, ред. 2.0',\n    category: 'Регламент сервиса',\n    origin: 'Внутренний документ проекта NW02 v2 (написан исполнителем, PDF)',\n    doc_type: 'regulation',\n  },\n];\nreturn docs.map(d => ({ json: d }));"
+      },
+      "id": "e5660708-b2b5-5d95-aceb-ca91079e50b1",
+      "name": "Документы (реестр)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "={{ $json.path }}",
+        "options": {
+          "dataPropertyName": "data"
+        }
+      },
+      "id": "6b29bee7-5e10-59e5-9cd7-2667ef8227d8",
+      "name": "Read PDF из диска",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "data",
+        "options": {
+          "joinPages": false,
+          "keepSource": "json",
+          "maxPages": 1000
+        }
+      },
+      "id": "322fa08a-264e-5d11-a3a2-0dbd43e6662b",
+      "name": "Extract from File — постранично",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Чанкинг PDF: 500–800 токенов с перекрытием ~100–150 токенов.\n// Границы чанка — по разделу и по предложению (не посреди предложения).\n// Оценка токенов: 1 токен ≈ 3.5 символа (для смешанного RU/EN текста).\nconst MIN_TOKENS = 500;\nconst MAX_TOKENS = 800;\nconst OVERLAP_TOKENS = 100;\nconst T = (s) => Math.max(1, Math.round(String(s).length / 3.5));\n\n// ВАЖНО: Code-нода запускается один раз и получает ВСЕ входные items (4 документа).\n// Раньше код обрабатывал только один документ → в Qdrant ушли лишь чанки ПЧВ1.\nconst allOut = [];\nconst registry = $('Документы (реестр)').all().map(i => i.json);\nfor (const inputItem of $input.all()) {\nconst ex = inputItem.json || {};\nconst reg = registry.find(r => r.file_name === ex.fileName) || registry[registry.indexOf(registry[0])];\nconst rawPages = Array.isArray(ex.text) ? ex.text : [String(ex.text || '')];\nconst nPages = rawPages.length;\n\n// ── 1. Убираем повторяющиеся колонтитулы (одни и те же строки вверху/внизу страниц)\nconst normLine = (l) => String(l || '').replace(/\\s+/g, ' ').trim();\nconst cand = [], freq = {};\nfor (const pg of rawPages) {\n  const ls = String(pg || '').split('\\n').map(normLine).filter(Boolean);\n  const set = new Set([...ls.slice(0, 3), ...ls.slice(-2)]);\n  for (const l of set) {\n    if (l.length > 2 && l.length < 120) { cand.push(l); freq[l] = (freq[l] || 0) + 1; }\n  }\n}\nconst thr = Math.max(4, Math.ceil(nPages * 0.3));\nconst noisy = new Set(Object.keys(freq).filter(l => freq[l] >= thr));\n\n// ── 2. Заголовки разделов\nconst isManual = reg.doc_type === 'manual';\nconst UNIT = /^(Гц|кВт|В|А|с|мс|об\\/мин|%|Н·м|мм|кг|°C|бар|м)$/i;\nfunction heading(line) {\n  let m;\n  if (!isManual) {\n    m = line.match(/^(\\d{1,2}(?:\\.\\d{1,2}){0,2})\\.?\\s+([А-ЯЁ][^\\n]{2,75})$/);\n    if (m && !/\\.{2,}/.test(line)) return line;\n  } else {\n    m = line.match(/^(\\d{1,2}(?:\\.\\d{1,2}){1,2})\\s+([А-ЯЁ][^\\n]{2,75})$/);\n    if (m) {\n      const first = m[2].split(' ')[0];\n      if (!UNIT.test(first) && !/\\(\\d/.test(m[2]) && !/^\\d/.test(m[2])) return line;\n    }\n    m = line.match(/^(Приложение\\s+[А-ЯЁA-Z][^\\n]{2,80})$/);\n    if (m) return line;\n    m = line.match(/^(Таблица\\s+[А-ЯЁA-Z]\\.\\d+\\s*[–-]\\s*[^\\n]{3,70})$/);\n    if (m) return line;\n  }\n  return null;\n}\n\n// ── 3. Проход по страницам: строки → предложения с привязкой к странице и разделу\nlet section = isManual ? 'Введение' : 'Начало документа';\nconst sections = [];       // [{section, sents:[{page, text, tok}]}]\nlet cur = { section, sents: [] };\nconst pushSent = (page, raw) => {\n  const text = raw.replace(/\\s+/g, ' ').trim();\n  if (text.length < 15) return;\n  const parts = text.split(/(?<=[.!?])\\s+/).map(s => s.trim()).filter(Boolean);\n  for (const s of parts) {\n    if (s.length < 8) continue;\n    cur.sents.push({ page, text: s, tok: T(s) });\n  }\n};\nfor (let p = 0; p < nPages; p++) {\n  const pageNo = p + 1;\n  const lines = String(rawPages[p] || '').split('\\n').map(normLine).filter(Boolean);\n  const flat = lines.join(' ');\n  // пропускаем оглавление (строки с длинными точечными отбивками) и пустые страницы\n  if ((flat.match(/\\.{5,}/g) || []).length >= 4) continue;\n  if (flat.length < 60) continue;\n  let buf = [];\n  const flush = () => { if (buf.length) { pushSent(pageNo, buf.join(' ')); buf = []; } };\n  for (const line of lines) {\n    if (noisy.has(line)) continue;\n    const h = heading(line);\n    if (h) {\n      flush();\n      if (h !== cur.section) {\n        if (cur.sents.length) sections.push(cur);\n        cur = { section: h, sents: [] };\n      }\n      continue;\n    }\n    buf.push(line);\n  }\n  flush();\n}\nif (cur.sents.length) sections.push(cur);\n\n// ── 3b. Регламент (не руководство): разделы короткие (100–350 токенов), поэтому\n// упаковываем подряд идущие разделы в чанки 500–800 токенов с перекрытием ~100.\n// В payload section перечисляются все разделы, попавшие в чанк.\nlet regChunks = null;\nif (!isManual) {\n  // v2 hardening (шаг 2 обзора качества): регламент — по ОДНОМУ разделу на чанк.\n  // Разделы короткие (обычно 100–350 токенов), но каждый — отдельная тема.\n  // Раньше короткие разделы упаковывались подряд в чанки 500–800 токенов, из-за чего\n  // section в payload был списком через \"; \" (валидатор принимал любой из них),\n  // а модель видела в одном контексте несколько разных таблиц и путала строки (Q12).\n  // Теперь section — ровно один раздел, граница чанка — по разделу.\n  regChunks = [];\n  for (const sec of sections) {\n    if (!sec.sents.length) continue;\n    const tok = sec.sents.reduce((a, s) => a + s.tok, 0);\n    regChunks.push({ page: sec.sents[0].page, page_end: sec.sents[sec.sents.length - 1].page,\n                     section: sec.section, text: joinSents(sec.sents), tokens_est: tok, overlap_carried: 0 });\n  }\n}\n\n// ── 4. Сборка чанков: не выходим за раздел; набираем до 800, минимум ~500 (если раздел позволяет)\nconst chunks = [];\nfunction joinSents(arr) {\n  // ВАЖНО: маркер [стр. N] открывает страницу N и ставится ПЕРЕД первым предложением\n  // каждой страницы (включая первую). Без стартового маркера модель не знала,\n  // к какой странице относится начало чанка, и цитировала следующую страницу.\n  let out = '', prevPage = null;\n  for (const s of arr) {\n    if (prevPage === null) out += '[стр. ' + s.page + ']\\n' + s.text;\n    else if (s.page !== prevPage) out += '\\n[стр. ' + s.page + ']\\n' + s.text;\n    else out += ' ' + s.text;\n    prevPage = s.page;\n  }\n  return out;\n}\nfor (const sec of sections) {\n  const sents = sec.sents;\n  let i = 0;\n  let overlap = [];             // хвостовые предложения предыдущего чанка этого же раздела\n  while (i < sents.length) {\n    let curS = overlap.slice();\n    let tok = curS.reduce((a, s) => a + s.tok, 0);\n    const carried = curS.length;\n    let added = 0;\n    while (i < sents.length) {\n      const s = sents[i];\n      if (s.tok > MAX_TOKENS) {          // гигантское «предложение» (таблица без точек) — режем по словам\n        flushChunk: {\n          if (added > 0) break;\n          // разбиваем по предложениям-частям невозможно → режем по словам до 800 токенов\n          const words = s.text.split(' ');\n          let part = '', pt = 0; const parts = [];\n          for (const w of words) {\n            const wt = T(w + ' ');\n            if (pt + wt > MAX_TOKENS - tok && part) { parts.push(part.trim()); part = ''; pt = 0; }\n            part += w + ' '; pt += wt;\n          }\n          if (part.trim()) parts.push(part.trim());\n          // первая часть идёт в текущий чанк, остальные — как отдельные псевдо-предложения\n          sents.splice(i, 1, ...parts.map(t => ({ page: s.page, text: t, tok: T(t) })));\n          continue;\n        }\n      }\n      if (added > 0 && tok + s.tok > MAX_TOKENS) break;\n      if (added === 0 && carried > 0 && tok + s.tok > MAX_TOKENS) { overlap = []; curS = []; tok = 0; continue; }\n      curS.push(s); tok += s.tok; i++; added++;\n      if (tok >= MIN_TOKENS && (i >= sents.length || tok + sents[i].tok > MAX_TOKENS)) break;\n    }\n    if (!curS.length) continue;\n    const startPage = curS[0].page;\n    const endPage = curS[curS.length - 1].page;\n    chunks.push({\n      chunk_index: chunks.length,\n      page: startPage,\n      page_end: endPage,\n      section: sec.section,\n      text: joinSents(curS),\n      tokens_est: tok,\n      overlap_carried: carried,\n    });\n    // хвост для перекрытия: последние предложения ~ OVERLAP_TOKENS токенов (кроме уже перенесённых)\n    if (i < sents.length) {\n      const fresh = curS.slice(carried);\n      const tail = [];\n      let tt = 0;\n      for (let k = fresh.length - 1; k >= 0; k--) {\n        if (tt + fresh[k].tok > OVERLAP_TOKENS + 60 && tail.length) break;\n        tail.unshift(fresh[k]); tt += fresh[k].tok;\n        if (tt >= OVERLAP_TOKENS) break;\n      }\n      overlap = tail;\n    } else overlap = [];\n  }\n}\n\n// ── 5. Выходные items для эмбеддингов\nconst finalChunks = regChunks || chunks;\nfor (let ci = 0; ci < finalChunks.length; ci++) {\n  const c = finalChunks[ci];\n  allOut.push({ json: {\n    doc_num: reg.doc_num,\n    doc_id: reg.doc_id,\n    source_title: reg.source_title,\n    short_title: reg.short_title,\n    category: reg.category,\n    origin: reg.origin,\n    doc_type: reg.doc_type,\n    chunk_index: ci,\n    point_id: reg.doc_num * 100000 + ci,\n    page: c.page,\n    page_end: c.page_end,\n    section: c.section,\n    text: c.text,\n    tokens_est: c.tokens_est,\n    overlap_carried: c.overlap_carried,\n    chars: c.text.length,\n    total_chunks_in_doc: finalChunks.length,\n  } });\n}\n} // конец цикла по входным документам\nreturn allOut;"
+      },
+      "id": "64004a34-60ce-5b62-a9b0-5a125bcd111e",
+      "name": "Чанкинг 500–800 / overlap ~100",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Группируем чанки в батчи по 20 для одного запроса эмбеддингов (OpenAI-совместимый API).\n// Батчим по бюджету токенов: один запрос эмбеддингов не больше ~6000 оценённых\n// токенов и не больше 16 текстов (лимит модели на запрос — 8192 токена).\nconst MAX_BATCH_TOKENS = 6000;\nconst MAX_BATCH_ITEMS = 16;\nconst items = $input.all().map(i => i.json);\nconst batches = [];\nlet cur = [], curTok = 0;\nconst flush = () => { if (cur.length) { batches.push({ batch_index: batches.length, inputs: cur.map(c => c.text), chunks: cur, tokens_est: curTok }); cur = []; curTok = 0; } };\nfor (const c of items) {\n  if (cur.length && (curTok + c.tokens_est > MAX_BATCH_TOKENS || cur.length >= MAX_BATCH_ITEMS)) flush();\n  cur.push(c); curTok += c.tokens_est;\n}\nflush();\nreturn batches.map(b => ({ json: b }));"
+      },
+      "id": "f8dfe10f-8c8b-5552-bcfd-bc927e49496a",
+      "name": "Собрать батчи для эмбеддингов",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NW02_EMBED_URL }}/v1/embeddings",
+        "options": {
+          "timeout": 180000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $env.NW02_EMBED_MODEL || 'paraphrase-multilingual-MiniLM-L12-v2', input: $json.inputs }) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Connection",
+              "value": "close"
+            }
+          ]
+        }
+      },
+      "id": "b053edaf-c064-5af0-918a-797f23aebe53",
+      "name": "Эмбеддинги фрагментов",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Собираем точки Qdrant для КАЖДОГО батча: вектор из ответа эмбеддингов + payload.\n// Code-нода в режиме runOnceForAllItems получает все ответы батчей сразу,\n// поэтому идём по $input.all() и сопоставляем с батчами по порядку (batch_index).\nconst responses = $input.all();\nconst batches = $('Собрать батчи для эмбеддингов').all();\nif (responses.length !== batches.length) {\n  throw new Error('Число ответов эмбеддингов (' + responses.length + ') не равно числу батчей (' + batches.length + ')');\n}\nconst out = [];\nfor (let bi = 0; bi < batches.length; bi++) {\n  const batch = batches[bi].json;\n  const resp = responses[bi].json;\n  if (!resp || !Array.isArray(resp.data)) {\n    throw new Error('Эмбеддинги не вернули data для батча ' + batch.batch_index + ': ' + JSON.stringify(resp).slice(0, 300));\n  }\n  if (resp.data.length !== batch.chunks.length) {\n    throw new Error('Батч ' + batch.batch_index + ': векторов ' + resp.data.length + ', чанков ' + batch.chunks.length);\n  }\n  const points = [];\n  for (let i = 0; i < batch.chunks.length; i++) {\n    const c = batch.chunks[i];\n    const emb = resp.data[i];\n    if (!emb || !Array.isArray(emb.embedding)) throw new Error('Нет вектора для чанка ' + c.point_id);\n    points.push({\n      id: c.point_id,\n      vector: emb.embedding,\n      payload: {\n        source_title: c.source_title, short_title: c.short_title,\n        page: c.page, page_end: c.page_end, section: c.section, category: c.category,\n        doc_id: c.doc_id, doc_type: c.doc_type, origin: c.origin,\n        chunk_index: c.chunk_index, tokens_est: c.tokens_est, text: c.text,\n      },\n    });\n  }\n  out.push({ json: {\n    batch_index: batch.batch_index,\n    points_count: points.length,\n    dim: points[0] ? points[0].vector.length : 0,\n    upsert_body: JSON.stringify({ points }),\n  } });\n}\nreturn out;"
+      },
+      "id": "7fa9023f-08ab-59f1-b335-806d12133f4d",
+      "name": "Собрать точки Qdrant",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $env.NW02_QDRANT_URL }}/collections/nw02_kb/points?wait=true",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.upsert_body }}"
+      },
+      "id": "3a56badf-ff9f-5b14-bd04-cbedaee9d632",
+      "name": "Qdrant: upsert точек",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Сводка индексации по каждому батчу: сколько точек принял Qdrant.\nconst results = $input.all();\nconst points = $('Собрать точки Qdrant').all();\nconst out = [];\nfor (let i = 0; i < results.length; i++) {\n  const r = results[i].json || {};\n  const p = points[i] ? points[i].json : {};\n  const ok = r && (r.status === 'ok' || (r.result && r.result.status === 'ok'));\n  out.push({ json: {\n    batch_index: p.batch_index,\n    points: p.points_count,\n    dim: p.dim,\n    qdrant_status: ok ? 'ok' : 'error',\n    qdrant_error: ok ? null : JSON.stringify(r).slice(0, 300),\n  } });\n}\nreturn out;"
+      },
+      "id": "fb2d9730-266d-5dd7-910e-cc59909978b6",
+      "name": "Итог батча",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## RAG-индексация NW02 v2 (этап 4)\n\nИсточники (3 PDF, реальные):\n1. ОВЕН ПЧВ1 [М01], рук. по эксплуатации,\n   ред. 09.2026 v1.17 — 150 стр.\n2. ОВЕН ПЧВ0, рук. по эксплуатации,\n   ред. 06.2026 v1.1 — 139 стр.\n3. Регламент сервисного отдела, ред. 2.0 — 4 стр.\n\nПайплайн: Read PDF → Extract from File\n(pdfjs, постранично) → чанкинг 500–800 ток.\n(перекрытие ~100, по разделам и предложениям) →\nэмбеддинги: локальная ONNX-модель MiniLM multilingual (384) →\nupsert в Qdrant `nw02_kb` (384, Cosine)\n\npayload: source_title, page, page_end,\nsection, category, doc_id, origin, tokens_est, text",
+        "height": 420,
+        "width": 460,
+        "color": 7
+      },
+      "id": "e495088b-ff20-54b5-a52e-429bf2e025e8",
+      "name": "Заметка — RAG-индексация",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        0,
+        -320
+      ],
+      "typeVersion": 1
+    }
+  ],
+  "connections": {
+    "Ручной запуск индексации": {
+      "main": [
+        [
+          {
+            "node": "Qdrant: создать коллекцию nw02_kb",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Вебхук запуска индексации": {
+      "main": [
+        [
+          {
+            "node": "Qdrant: создать коллекцию nw02_kb",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant: создать коллекцию nw02_kb": {
+      "main": [
+        [
+          {
+            "node": "Документы (реестр)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Документы (реестр)": {
+      "main": [
+        [
+          {
+            "node": "Read PDF из диска",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read PDF из диска": {
+      "main": [
+        [
+          {
+            "node": "Extract from File — постранично",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File — постранично": {
+      "main": [
+        [
+          {
+            "node": "Чанкинг 500–800 / overlap ~100",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Чанкинг 500–800 / overlap ~100": {
+      "main": [
+        [
+          {
+            "node": "Собрать батчи для эмбеддингов",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Собрать батчи для эмбеддингов": {
+      "main": [
+        [
+          {
+            "node": "Эмбеддинги фрагментов",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Эмбеддинги фрагментов": {
+      "main": [
+        [
+          {
+            "node": "Собрать точки Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Собрать точки Qdrant": {
+      "main": [
+        [
+          {
+            "node": "Qdrant: upsert точек",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant: upsert точек": {
+      "main": [
+        [
+          {
+            "node": "Итог батча",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Итог батча": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Europe/Moscow"
+  },
+  "pinData": {},
+  "tags": []
+}

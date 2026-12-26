@@ -1,0 +1,7 @@
+exec 6401 | нод: 20 | Telegram инженеру: ДА
+   ok: True | message_id: 43
+exec 6402 | нод: 19 | Telegram инженеру: нет
+   send_telegram: False | priority: средний
+exec 6403 | нод: 19 | Telegram инженеру: нет
+   send_telegram: False | priority: низкий
+  обновлений: 0

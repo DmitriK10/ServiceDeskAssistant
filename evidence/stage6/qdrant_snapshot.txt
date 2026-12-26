@@ -1,0 +1,3 @@
+snapshot: nw02_kb-4898514668431745-2026-12-24-16-01-41-0.snapshot -> /root/nw02_v2/backups/nw02_kb_2026-12-24.snapshot
+bytes: 10317312
+active
