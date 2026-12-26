@@ -131,21 +131,21 @@ def render(facts, stand):
     if facts.get("ok"):
         add("| Метрика | До (v1) | После (финальный) |")
         add("|---|---|---|")
-        add("| Набор | %d вопросов (%d ответимых + %d неответимых) | тот же |" %
+        add("| Набор | %d вопросов (%d с ответом + %d без ответа) | тот же |" %
             (facts["n_total"], facts["n_answerable"], facts["n_unanswerable"]))
         add("| Попадание в источник (документ + страница) | 0/%d | **%d/%d** |" %
             (facts["n_answerable"], facts["hit_source"], facts["n_answerable"]))
-        add("| Верных ответов на ответимые | 0/%d | **%d/%d** |" %
+        add("| Верных ответов на вопросы с ответом | 0/%d | **%d/%d** |" %
             (facts["n_answerable"], facts["correct"], facts["n_answerable"]))
-        add("| Правильных отказов на неответимые | 0/%d | **%d/%d** |" %
+        add("| Правильных отказов на вопросы без ответа | 0/%d | **%d/%d** |" %
             (facts["n_unanswerable"], facts["refused"], facts["n_unanswerable"]))
-        add("| Выдуманных ответов на неответимые | — | **%d/%d** |" % (facts["hallucinated"], facts["n_unanswerable"]))
-        add("| Ложных отказов на ответимые | — | **%d/%d** |" % (facts["false_refusals"], facts["n_answerable"]))
+        add("| Выдуманных ответов на вопросы без ответа | — | **%d/%d** |" % (facts["hallucinated"], facts["n_unanswerable"]))
+        add("| Ложных отказов на вопросы с ответом | — | **%d/%d** |" % (facts["false_refusals"], facts["n_answerable"]))
         add("| p50 полного цикла (startedAt→stoppedAt) | %s с | **%s с** (среднее %s; min %s; max %s) |" %
             (facts["p50_before"], facts["p50_after"], facts["mean_after"], facts["min_after"], facts["max_after"]))
         add("| Порог релевантности | — | %s |" % ", ".join(str(t) for t in facts["thresholds"]))
         add("")
-        add("Скоры top-1 (от порога не зависят): ответимые %.4f…%.4f, медиана %.4f; неответимые до %.4f, медиана %.4f." %
+        add("Скоры top-1 (от порога не зависят): вопросы с ответом %.4f…%.4f, медиана %.4f; вопросы без ответа до %.4f, медиана %.4f." %
             (facts["score_ans_min"], facts["score_ans_max"], facts["score_ans_median"],
              facts["score_una_max"], facts["score_una_median"]))
         add("")
